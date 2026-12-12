@@ -101,7 +101,7 @@ plugin/                           EL PLUGIN (solo esto se instala; el resto del 
                                   de la Memoria) y anclas a la voz (`"word:x"`, `words_at: "auto"`) que build resuelve con words.json (F28-339)
     brandcheck.py                 nota de marca del storyboard antes del render (`storyboard brandcheck`): textos en pantalla
                                   contra la marca, el brief.md del montaje (Memoria + campaña) y la Memoria en JSON
-    render.py                     check (separa errores/contraste/falsos positivos) y render (+ hoja de contacto que cubre el vídeo entero);
+    render.py                     check (separa errores/contraste/falsos positivos; cierra con «0 errores · N avisos») y render (+ hoja de contacto que cubre el vídeo entero);
                                   `export web`: MP4 720p con faststart, póster sin subtítulos y VTT de cada idioma
     langs.py                      render de varios idiomas (`render --langs`, F28-482): base sin subtítulos una vez, capa transparente
                                   de cada idioma con `hyperframes snapshot` (un PNG por frase) y una pasada de ffmpeg que los compone

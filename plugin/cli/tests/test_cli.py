@@ -432,6 +432,36 @@ def test_check_command_exit_code(monkeypatch, tmp_path):
     assert r.exit_code == 0 and json.loads(r.output)["passed"] is True
 
 
+def test_check_ends_with_a_fixed_count_line(monkeypatch, tmp_path):
+    # F28-488: en el E2E de NemesIIS hubo que pasar la salida de check por grep para saber si había errores. Ahora la
+    # última línea es siempre el recuento, pase o falle, y --json lo trae en «summary».
+    from frame28 import render as R
+    from frame28.render import check_summary
+
+    def hf(out, rc):
+        class Done:
+            returncode, stdout, stderr = rc, out, ""
+        monkeypatch.setattr(R, "_hf", lambda *a, **k: Done())
+
+    write_json(tmp_path / "matte-plan.json", {"warnings": ["la máscara tarda 3 min"]})
+    hf(HF_OK, 0)
+    r = run("check", tmp_path)
+    assert r.exit_code == 0 and r.output.strip().splitlines()[-1] == "0 errores · 2 avisos (contraste 1, máscara 1)"
+    assert json.loads(run("check", tmp_path, "--json").output)["summary"].startswith("0 errores · 2 avisos")
+    (tmp_path / "matte-plan.json").unlink()
+    hf(HF_FAIL, 1)
+    r = run("check", tmp_path)
+    assert r.exit_code == 1 and r.output.strip().splitlines()[-1] == "1 error · 0 avisos"
+    hf(HF_OLD_OCCLUDED, 1)                                     # el falso positivo del texto detrás: aprueba y lo cuenta aparte
+    r = run("check", tmp_path)
+    assert r.exit_code == 0 and r.output.strip().splitlines()[-1] == "0 errores · 0 avisos · 1 text_occluded ignorado"
+    monkeypatch.setattr(R, "_hf", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))
+    r = run("check", tmp_path)
+    assert r.exit_code == 1 and r.output.strip().splitlines()[-1] == "1 error · 0 avisos"       # tampoco si no llegó a correr
+    many = {"errors": ["a", "b"], "contrast_warnings": ["c"] * 3, "known_false_positives": ["o"] * 4}
+    assert check_summary(many) == "2 errores · 3 avisos (contraste 3) · 4 text_occluded ignorados"
+
+
 # ── F28-82: descargas atómicas y con SHA-256 ─────────────────────────────────────────────────────────────────────────
 class _Resp:
     def __init__(self, data, length=None):

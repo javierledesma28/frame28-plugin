@@ -1112,9 +1112,11 @@ def build(storyboard, out_dir, graphics_json, no_matte, no_text_check, gpu, as_j
 @click.argument("project", type=click.Path(exists=True))
 @click.option("--json", "as_json", is_flag=True)
 def check(project, as_json):
-    """hyperframes check (lint + runtime + layout + contraste) filtrando el falso positivo del texto detrás."""
-    from .render import check as _check
+    """hyperframes check (lint + runtime + layout + contraste) filtrando el falso positivo del texto detrás. La última
+    línea es siempre el recuento, «0 errores · N avisos» (en --json, «summary»)."""
+    from .render import check as _check, check_summary
     r = _check(project)
+    r["summary"] = check_summary(r)
     if as_json:
         out(r, True)
     else:
@@ -1127,6 +1129,7 @@ def check(project, as_json):
             click.echo("  aviso de máscara: " + w)
         if r["known_false_positives"]:
             click.echo(f"  ({len(r['known_false_positives'])} aviso(s) text_occluded ignorados: es lo que va detrás del hablante)")
+        click.echo(r["summary"])          # F28-488: la última línea, fija, para no tener que filtrar la salida
     if not r["passed"]:   # `frame28 check … && frame28 render` ya no deja pasar un render con errores
         raise SystemExit(1)
 

@@ -80,6 +80,21 @@ def check(project: str | Path) -> dict:
     return {**parse_check(r.returncode, r.stdout + r.stderr), "matte_warnings": matte_warnings(Path(project))}
 
 
+def check_summary(r: dict) -> str:
+    """La última línea de `frame28 check` (F28-488), siempre con la misma forma para leerla sin filtrar la salida:
+    «0 errores · 2 avisos (contraste 1, máscara 1) · 3 text_occluded ignorados». Los ignorados, solo si hay."""
+    def n(k, one, many):
+        return f"{k} {one if k == 1 else many}"
+    contrast, matte = len(r.get("contrast_warnings") or []), len(r.get("matte_warnings") or [])
+    detail = ", ".join(f"{name} {k}" for name, k in (("contraste", contrast), ("máscara", matte)) if k)
+    parts = [n(len(r.get("errors") or []), "error", "errores"),
+             n(contrast + matte, "aviso", "avisos") + (f" ({detail})" if detail else "")]
+    ignored = len(r.get("known_false_positives") or [])
+    if ignored:
+        parts.append(n(ignored, "text_occluded ignorado", "text_occluded ignorados"))
+    return " · ".join(parts)
+
+
 def matte_warnings(project: Path) -> list[str]:
     """El aviso de coste de la máscara que dejó `build`: quien solo lee `check` también tiene que verlo."""
     try:
