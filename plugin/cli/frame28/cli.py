@@ -1099,9 +1099,24 @@ def check(project, as_json):
 @click.option("--no-sheet", is_flag=True)
 @click.option("--workers", default=None, type=click.IntRange(1, 32), help="trabajadores de captura (por defecto los elige HyperFrames, ~6). Con 16 núcleos y 32 GB, 10 rinde más; 14 ya empeora")
 @click.option("--gpu/--cpu", default=None, help="codificar el MP4 final con NVENC o con libx264; sin indicarlo, la GPU si la máquina la tiene (fichero ~50 %% mayor con NVENC)")
+@click.option("--langs", default=None, help="varios idiomas de una vez (es,en,pt): PROJECT es entonces el storyboard; la base se "
+              "renderiza una sola vez y los subtítulos de cada idioma se componen encima → <salida>-<idioma>.mp4")
 @click.option("--json", "as_json", is_flag=True)
-def render(project, output, quality, crf, fps, no_sheet, workers, gpu, as_json):
-    """Renderiza el proyecto a MP4 y genera una hoja de contacto para revisar."""
+def render(project, output, quality, crf, fps, no_sheet, workers, gpu, langs, as_json):
+    """Renderiza el proyecto a MP4 y genera una hoja de contacto para revisar.
+
+    Con --langs, renderiza cada idioma del storyboard (storyboard.json, storyboard.en.json…) a <salida>-<idioma>.mp4:
+    la base sin subtítulos una vez y cada idioma compuesto encima; el idioma que no se pueda aislar sale con el render
+    completo y la salida dice por qué."""
+    if langs:
+        from .langs import render_langs
+        codes = [c.strip() for c in langs.split(",") if c.strip()]
+        if len(codes) != len(set(codes)) or not codes:
+            raise click.BadParameter("idiomas separados por comas y sin repetir (es,en,pt)", param_hint="--langs")
+        if not str(project).lower().endswith(".json"):
+            raise click.BadParameter("con --langs, PROJECT es el storyboard (.json), no el proyecto", param_hint="PROJECT")
+        out(render_langs(project, codes, output, quality, crf, fps, not no_sheet, workers, gpu), as_json)
+        return
     from .render import render as _render
     r = _render(project, output, quality, crf, fps, not no_sheet, workers, gpu)
     out(r if as_json else {k: v for k, v in r.items() if k != "log_tail"}, as_json)

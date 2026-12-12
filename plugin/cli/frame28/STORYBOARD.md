@@ -184,6 +184,20 @@ validate` enseña la nota en una línea.
 1 fondo (clip) · 2 lo que va detrás (`behind` y `layer: "behind"`) · 3 vídeo alfa del hablante · 4 overlays sobre el hablante · 5 pizarras · 6 venta (hook,
 cta, steps) · 9 subtítulos · 20 marca de agua (`watermark`).
 
+## Varios idiomas de una vez (`render --langs`)
+
+`frame28 render storyboard.json --langs es,en,pt -o out/video.mp4` deja `out/video-es.mp4`, `video-en.mp4`… Busca cada
+idioma en `storyboard.<idioma>.json` junto al dado (lo que escribe `i18n apply`, con su `meta.lang`). Renderiza una sola
+vez la base (vídeo, voz y los overlays iguales en todos los idiomas) y compone encima, con ffmpeg, la capa transparente de
+cada idioma: sus subtítulos, la marca de agua y los overlays que cambian. Para que un idioma vaya por ese camino:
+
+- subtítulos por frase (`captions`, preset `phrase`): `pages` y `karaoke` se animan palabra a palabra;
+- el mismo lienzo, vídeo, duración y marca que los demás (solo cambian `captions`, `overlays` y `meta`);
+- lo que cambia de un idioma a otro no va detrás del hablante (`behind`, `layer: "behind"`) ni lleva vídeo (`broll`,
+  `before_after`), nada de la base lo tapa y entre todo no pasa del 15 % del vídeo (una `brand_card` de cierre sí cabe).
+
+El idioma que no cumple sale con el render completo de siempre y la salida (`langs.<idioma>.reason`) dice por qué.
+
 ## Reglas de dirección (resumen; detalle en la skill `frame28-storyboard`)
 
 - Un evento visual cada 2–4 s; nada de tramos de más de 8 s sin overlay.

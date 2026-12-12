@@ -98,6 +98,8 @@ plugin/                           EL PLUGIN (solo esto se instala; el resto del 
     brandcheck.py                 nota de marca del storyboard antes del render (`storyboard brandcheck`): textos en pantalla
                                   contra la marca, el brief.md del montaje (Memoria + campaña) y la Memoria en JSON
     render.py                     check (separa errores/contraste/falsos positivos) y render (+ hoja de contacto que cubre el vídeo entero)
+    langs.py                      render de varios idiomas (`render --langs`, F28-482): base sin subtítulos una vez, capa transparente
+                                  de cada idioma con `hyperframes snapshot` (un PNG por frase) y una pasada de ffmpeg que los compone
     imgio.py                      leer y escribir imágenes con rutas con acentos (F28-88)
     doctor.py, cli.py, STORYBOARD.md, brands/think28.json + brands/think28/*.svg
   cli/tests/                      pytest (grupo dev): conftest con fixtures de poc/ y datos sintéticos; un test_<módulo>.py por
@@ -168,6 +170,7 @@ frame28 clips batch work/clips.json s4 --brand think28 --video vertical.mp4 -o o
 frame28 clips batch work/clips.json s4 --brand think28 --video vertical.mp4 -o out/shorts --keep   # renderiza los storyboard-hook<N>.json ya afinados, sin regenerarlos
 frame28 i18n extract work/storyboard.json ; frame28 i18n apply work/storyboard.json strings.en.json --lang en
 frame28 captions export work/storyboard.en.json -o out/x-en.srt   # SRT de una versión traducida (subtítulos por frase del storyboard)
+frame28 render work/storyboard.json --langs es,en,pt -o out/x.mp4   # out/x-es.mp4, x-en.mp4…: la base una vez y cada idioma encima
 frame28 report --rate 60 ; frame28 report note "director" --tokens 12000 --minutes 20   # tiempo por orden y coste del vídeo
 ```
 

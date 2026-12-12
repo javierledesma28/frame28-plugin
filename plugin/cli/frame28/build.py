@@ -32,7 +32,7 @@ DEFAULT_BRAND = {
 
 CSS = """
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: {W}px; height: {H}px; overflow: hidden; background: #000; }
+      html, body { width: {W}px; height: {H}px; overflow: hidden; background: {page_bg}; }
       :root { --accent: {accent}; --on-accent: {on_accent}; --ink: {ink}; --paper: {paper}; --grey: {grey}; --sans: {sans}; --mono: {mono}; }
       #root { position: relative; width: {W}px; height: {H}px; font-family: var(--sans); color: #fff; }
       .clip { position: absolute; inset: 0; }
@@ -276,9 +276,11 @@ def esc(s: str) -> str:
 
 
 class Builder:
-    def __init__(self, sb: dict, project_dir: Path):
+    def __init__(self, sb: dict, project_dir: Path, layer_only: bool = False):
         self.sb = sb
         self.dir = project_dir
+        # capa de un idioma (F28-482): sin el vídeo ni la voz y con fondo transparente, para componerla sobre la base
+        self.layer_only = layer_only
         brand = sb.get("brand", {})
         self.brand_dir: Path | None = None
         if isinstance(brand, str):
@@ -1009,12 +1011,13 @@ class Builder:
     # ---------- documento ----------
     def build(self) -> str:
         sb = self.sb; src = sb["source"]
-        video = self.asset(src["video"])
         clip_dur = float(src["duration"])
-        self.html.append(f'<video id="bg" class="clip cover" data-start="0" data-duration="{clip_dur}" data-track-index="0" src="{video}" muted playsinline style="z-index:1"></video>')
-        if src.get("audio"):
-            audio = self.asset(src["audio"])
-            self.html.append(f'<audio id="voice" data-start="0" data-duration="{clip_dur}" data-track-index="9" src="{audio}"></audio>')
+        if not self.layer_only:
+            video = self.asset(src["video"])
+            self.html.append(f'<video id="bg" class="clip cover" data-start="0" data-duration="{clip_dur}" data-track-index="0" src="{video}" muted playsinline style="z-index:1"></video>')
+            if src.get("audio"):
+                audio = self.asset(src["audio"])
+                self.html.append(f'<audio id="voice" data-start="0" data-duration="{clip_dur}" data-track-index="9" src="{audio}"></audio>')
         for o in sb.get("overlays", []):
             t = o["type"]
             if t not in OVERLAY_TYPES:
@@ -1045,7 +1048,8 @@ class Builder:
         b = self.brand
         css = (CSS.replace("{W}", str(self.W)).replace("{H}", str(self.H)).replace("{accent}", b["accent"]).replace("{on_accent}", b["on_accent"]).replace("{ink}", b["ink"])
                .replace("{paper}", b["paper"]).replace("{grey}", b["grey"]).replace("{sans}", b["sans"]).replace("{mono}", b["mono"])
-               .replace("{capsize}", str(b["caption_font_size"]))) + (WATERMARK_CSS if wm else "")
+               .replace("{capsize}", str(b["caption_font_size"])).replace("{page_bg}", "transparent" if self.layer_only else "#000")) + (WATERMARK_CSS if wm else "") \
+            + (LAYER_CSS if self.layer_only else "")
         body = "\n      ".join(self.html); js = "\n      ".join(self.js)
         fl = self.brand_meta.get("font_link")
         font_link = f'    <link rel="stylesheet" href="{esc(fl)}">\n' if fl else ""
@@ -1283,6 +1287,11 @@ def safe_svg(svg: str, origin: str) -> str:
 WATERMARK_POSITIONS = ("br", "bl", "tr", "tl")
 WATERMARK_KEYS = {"text", "position", "opacity"}
 WATERMARK_MAX = 40
+# Capa de un idioma (F28-482): `hyperframes snapshot` dibuja el texto quieto con suavizado de subpíxel (bordes rojos y azules)
+# y el render, en grises. Con su propia capa de composición, Chrome lo dibuja en grises: medido sobre un subtítulo, los
+# píxeles que difieren del render completo en más de 24 niveles bajan del 0,27 % al 0,03 %.
+LAYER_CSS = """      #caps, #wm { will-change: transform; }
+"""
 WATERMARK_CSS = """      .wm { font-family: "Helvetica Neue", Inter, "Segoe UI", Arial, sans-serif; font-weight: 700; line-height: 1; letter-spacing: 0.01em; color: #fff; background: rgba(10,10,10,.58); border: 1px solid rgba(255,255,255,.35); border-radius: 999px; text-shadow: 0 1px 2px rgba(0,0,0,.6); white-space: nowrap; width: max-content; height: max-content; pointer-events: none; }
 """
 
@@ -1519,17 +1528,20 @@ def platform_warnings(sb: dict) -> list[str]:
 
 
 def build_project(storyboard_path: str | Path, out_dir: str | Path, copy_assets: bool = True, make_matte: bool = True,
-                  gpu: bool | None = None) -> dict:
+                  gpu: bool | None = None, sb: dict | None = None, layer_only: bool = False) -> dict:
     """Storyboard → proyecto HyperFrames. Si algo va detrás del hablante sin `matte` propio, calcula los tramos de máscara
-    que falten (`make_matte=False` solo avisa) y los deja en la caché de la carpeta del storyboard (F28-340)."""
+    que falten (`make_matte=False` solo avisa) y los deja en la caché de la carpeta del storyboard (F28-340).
+    `sb`: el storyboard ya cargado (las rutas siguen siendo relativas a `storyboard_path`); `layer_only`: capa de un
+    idioma sin vídeo ni voz y con fondo transparente (F28-482, `frame28 render --langs`)."""
     sb_path = Path(storyboard_path)
-    sb = json.loads(sb_path.read_text(encoding="utf-8-sig"))
+    if sb is None:
+        sb = json.loads(sb_path.read_text(encoding="utf-8-sig"))
     sb, errs = resolve_storyboard(sb, sb_path.parent)   # "word:…" y words_at "auto" → segundos (F28-339)
     errs += validate(sb)
     if errs:
         raise SystemExit("Storyboard inválido:\n  - " + "\n  - ".join(errs))
     out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
-    b = Builder(sb, out)
+    b = Builder(sb, out, layer_only=layer_only)
     b.sb_dir = sb_path.parent
     b.warnings.extend(platform_warnings(sb))
     from .i18n import leftovers
