@@ -128,3 +128,124 @@ def render(project: str | Path, output: str | Path, quality: str = "high", crf: 
         res["sheet"] = str(sheet(output, output.with_name(output.stem + "_sheet.png"), every, cols, rows))
         res["sheet_every"] = every
     return res
+
+
+# ---------- export web (F28-483) ----------
+WEB_HEIGHT = 720       # lado corto: 1280×720 en apaisado, 720×1280 en vertical
+WEB_CRF = 27
+WEB_AUDIO_KBPS = 96
+# libx264 y no NVENC: lo que importa aquí es el peso, y NVENC sale un 50 % mayor con la misma calidad. Medido con el caso
+# NemesIIS (152 s a 1080p, 17,2 MB del render): 720p, CRF 27, preset medium y AAC 96k, 3,37 MB en 14 s; preset slow,
+# 3,41 MB en 15 s (no gana en una animación con poco movimiento).
+WEB_PRESET = "medium"
+
+
+def web_size(width: int, height: int, short: int = WEB_HEIGHT) -> tuple[int, int]:
+    """Tamaño web: el lado corto a `short` (sin agrandar nunca) y el otro proporcional y par."""
+    s = min(width, height)
+    if s <= short:
+        return width - width % 2, height - height % 2
+    k = short / s
+    w, h = (round(width * k / 2) * 2, short) if width >= height else (short, round(height * k / 2) * 2)
+    return int(w), int(h)
+
+
+def web_args(src: Path, dst: Path, size: tuple[int, int], src_size: tuple[int, int], has_audio: bool, crf: int = WEB_CRF,
+             audio_kbps: int = WEB_AUDIO_KBPS) -> list[str]:
+    """Orden de ffmpeg para el MP4 web: H.264 High yuv420p con el índice al principio (`faststart`: empieza a reproducirse
+    antes de bajarlo entero) y AAC."""
+    from .env import ffmpeg
+    vf = ["-vf", f"scale={size[0]}:{size[1]}:flags=lanczos"] if tuple(size) != tuple(src_size) else []
+    audio = ["-c:a", "aac", "-b:a", f"{audio_kbps}k"] if has_audio else ["-an"]
+    return [ffmpeg(), "-v", "error", "-y", "-i", str(src), *vf, "-c:v", "libx264", "-preset", WEB_PRESET, "-crf", str(crf),
+            "-profile:v", "high", "-pix_fmt", "yuv420p", *audio, "-movflags", "+faststart", str(dst)]
+
+
+def moov_first(path: str | Path) -> bool:
+    """¿El índice (moov) va antes de los datos (mdat)? Es lo que hace `faststart`."""
+    import struct
+    with open(path, "rb") as f:
+        while True:
+            head = f.read(8)
+            if len(head) < 8:
+                return False
+            size, kind = struct.unpack(">I4s", head)
+            if kind in (b"moov", b"mdat"):
+                return kind == b"moov"
+            if size == 1:
+                size = struct.unpack(">Q", f.read(8))[0]; f.seek(size - 16, 1)
+            elif size < 8:
+                return False
+            else:
+                f.seek(size - 8, 1)
+
+
+def _lang_storyboard(storyboard: Path, video: Path, warnings: list[str]) -> Path | None:
+    """Storyboard del idioma del vídeo: `x-en.mp4` busca `storyboard.en.json` (lo que deja `render --langs`). Sin sufijo
+    de idioma, o si el sufijo no es un idioma y no hay traducciones, el storyboard dado."""
+    from .langs import find_storyboards
+    m = re.search(r"-([a-z]{2,3}(?:-[A-Za-z]{2,4})?)$", video.stem)
+    if not m:
+        return storyboard
+    lang = m.group(1)
+    try:
+        return find_storyboards(storyboard, [lang])[lang]
+    except SystemExit:
+        if not list(storyboard.parent.glob(storyboard.stem.split(".")[0] + ".*.json")):
+            return storyboard   # «-cut», «-web»…: no era un idioma y no hay traducciones
+        warnings.append(f"{video.name}: no hay storyboard en «{lang}» junto a {storyboard.name}: sin VTT")
+        return None
+
+
+def export_web(videos: list[str | Path], out_dir: str | Path | None = None, storyboard: str | Path | None = None,
+               clean: str | Path | None = None, poster_at: float | None = None, short: int = WEB_HEIGHT, crf: int = WEB_CRF,
+               audio_kbps: int = WEB_AUDIO_KBPS) -> dict:
+    """`frame28 export web`: por cada vídeo, un MP4 liviano con faststart, un póster WebP sin subtítulos (del clip limpio:
+    `clean` o el `source.video` del storyboard) y los subtítulos en VTT (del storyboard de su idioma)."""
+    import time
+    from .captions import export as captions_export
+    from .cover import poster
+    from .env import run_ok
+    t0 = time.monotonic()
+    warnings: list[str] = []
+    sb_path = Path(storyboard).resolve() if storyboard else None
+    clean_src = Path(clean) if clean else None
+    if clean_src is None and sb_path is not None:
+        src = json.loads(sb_path.read_text(encoding="utf-8-sig")).get("source") or {}
+        if src.get("video"):
+            clean_src = sb_path.parent / src["video"]
+            if not clean_src.exists():
+                warnings.append(f"el vídeo limpio del storyboard ({src['video']}) no está: el póster sale del vídeo montado")
+                clean_src = None
+    if clean_src is None:
+        warnings.append("sin --storyboard ni --clean, el póster sale del vídeo montado y puede llevar subtítulos")
+    outputs = []
+    for v in videos:
+        v = Path(v).resolve()
+        d = Path(out_dir).resolve() if out_dir else v.parent / "web"
+        mp4 = d / (v.stem + ".mp4")
+        if mp4 == v:
+            raise SystemExit(f"la salida pisaría el vídeo de entrada ({v}): elegí otra carpeta con -o")
+        d.mkdir(parents=True, exist_ok=True)
+        info = probe(v, loudness=False)
+        vi = info["video"] or {}
+        src_size = (int(vi.get("width") or 0), int(vi.get("height") or 0))
+        size = web_size(*src_size, short=short)
+        run_ok(web_args(v, mp4, size, src_size, bool(info["audio"]), crf, audio_kbps), f"export web de {v.name}")
+        item = {"video": str(v), "mp4": str(mp4), "size": list(size), "mb": round(mp4.stat().st_size / 1e6, 2),
+                "source_mb": round(v.stat().st_size / 1e6, 2), "faststart": moov_first(mp4)}
+        p = poster(clean_src or v, d / (v.stem + ".webp"), poster_at, size)
+        item.update({"poster": p["poster"], "poster_at": p["at"], "poster_from": Path(p["source"]).name})
+        sb_lang = _lang_storyboard(sb_path, v, warnings) if sb_path else None
+        if sb_lang is not None:
+            sb = json.loads(sb_lang.read_text(encoding="utf-8-sig"))
+            if sb.get("captions") or (sb.get("caption_style") or {}).get("words"):
+                c = captions_export(sb_lang, d / (v.stem + ".vtt"))
+                item.update({"vtt": c["output"], "cues": c["cues"]})
+                warnings += [f"{v.name}: {w}" for w in c["warnings"][:3]]
+            else:
+                warnings.append(f"{v.name}: {sb_lang.name} no tiene subtítulos: sin VTT")
+        elif sb_path is None:
+            warnings.append(f"{v.name}: sin --storyboard no hay VTT")
+        outputs.append(item)
+    return {"ok": True, "outputs": outputs, "warnings": warnings, "seconds": round(time.monotonic() - t0, 1)}

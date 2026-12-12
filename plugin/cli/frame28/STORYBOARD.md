@@ -198,6 +198,22 @@ cada idioma: sus subtítulos, la marca de agua y los overlays que cambian. Para 
 
 El idioma que no cumple sale con el render completo de siempre y la salida (`langs.<idioma>.reason`) dice por qué.
 
+## Para publicar en la web (`export web`)
+
+```bash
+frame28 export web out/x-es.mp4 out/x-en.mp4 --storyboard work/storyboard.json   # → out/web/x-es.mp4, x-es.webp, x-es.vtt…
+```
+
+Por cada vídeo deja en `web/` (o en `-o`):
+- **MP4 liviano**: H.264 High a 720 de lado corto (1280×720, 720×1280; nunca agranda), CRF 27, AAC 96k y `faststart`
+  (el índice al principio: empieza a reproducirse antes de bajarlo entero). El vídeo de NemesIIS (152 s) pasa de 17,5 a
+  3,4 MB en 15 s. `--height`, `--crf` y `--audio-kbps` lo cambian.
+- **Póster WebP sin subtítulos**, del clip limpio (`source.video` del storyboard, o `--clean`), al tamaño del MP4. Sin
+  `--poster-at`, el centro del primer tramo quieto de los primeros 15 s que ya tiene casi todo el detalle: la composición
+  ya entró y todavía no llegó lo siguiente. Sin storyboard ni `--clean` sale del vídeo montado y lo avisa.
+- **VTT** con los subtítulos por frase del storyboard de su idioma: `x-en.mp4` usa `storyboard.en.json` (lo que deja
+  `render --langs`). Sin storyboard no hay VTT, y lo avisa.
+
 ## Reglas de dirección (resumen; detalle en la skill `frame28-storyboard`)
 
 - Un evento visual cada 2–4 s; nada de tramos de más de 8 s sin overlay.

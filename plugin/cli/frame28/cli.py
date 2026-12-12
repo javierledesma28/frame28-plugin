@@ -1124,6 +1124,30 @@ def render(project, output, quality, crf, fps, no_sheet, workers, gpu, langs, as
         click.echo(r["log_tail"]); raise SystemExit(1)
 
 
+@main.group("export")
+def export_group():
+    """Salidas listas para publicar (web)."""
+
+
+@export_group.command("web")
+@click.argument("videos", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("-o", "--out", "out_dir", default=None, type=click.Path(file_okay=False), help="carpeta de salida (por defecto, web/ junto al vídeo)")
+@click.option("--storyboard", default=None, type=click.Path(exists=True, dir_okay=False),
+              help="storyboard del montaje: su vídeo limpio da el póster sin subtítulos y sus subtítulos el VTT (x-en.mp4 usa storyboard.en.json)")
+@click.option("--clean", default=None, type=click.Path(exists=True, dir_okay=False), help="vídeo limpio para el póster, si no es el del storyboard")
+@click.option("--poster-at", default=None, type=click.FloatRange(min=0), help="segundo del póster (sin indicarlo, el primero con todo en pantalla en los primeros 15 s)")
+@click.option("--height", "short", default=720, show_default=True, type=click.IntRange(144, 2160), help="lado corto del MP4 (nunca agranda)")
+@click.option("--crf", default=27, show_default=True, type=click.IntRange(0, 51))
+@click.option("--audio-kbps", default=96, show_default=True, type=click.IntRange(32, 320))
+@click.option("--json", "as_json", is_flag=True)
+def export_web(videos, out_dir, storyboard, clean, poster_at, short, crf, audio_kbps, as_json):
+    """MP4 liviano para la web (H.264 720p con faststart), póster WebP sin subtítulos y subtítulos VTT.
+
+    frame28 export web out/x-es.mp4 out/x-en.mp4 --storyboard work/storyboard.json → out/web/x-es.mp4, x-es.webp, x-es.vtt…"""
+    from .render import export_web as _export_web
+    out(_export_web(list(videos), out_dir, storyboard, clean, poster_at, short, crf, audio_kbps), as_json or True)
+
+
 def friendly_error(e: BaseException) -> tuple[str, int] | None:
     """Mensaje corto y código de salida para los errores habituales (F28-86); None si no es uno de ellos."""
     import subprocess

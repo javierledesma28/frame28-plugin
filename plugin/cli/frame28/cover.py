@@ -166,3 +166,78 @@ def make_cover(video: str | Path | None, out_png: str | Path, title: str, at: fl
     index = build_cover(image, work, title, **kw)
     png = snapshot(work, out)
     return {"cover": str(png), "project": str(work), "frame": str(image), "index": str(index)}
+
+
+# ---------- póster para la web (F28-483) ----------
+POSTER_WINDOW = 15.0     # el póster se busca en los primeros segundos (o en la primera mitad de un vídeo corto)
+POSTER_STEP = 0.5
+POSTER_NEAR_BEST = 0.85  # parte del detalle (bordes) del instante más cargado que tiene que tener el póster
+POSTER_STILL = 0.03      # variación de bordes que todavía cuenta como composición quieta
+POSTER_QUALITY = 80
+
+
+def edge_scores(video: str | Path, start: float, end: float, step: float = POSTER_STEP, size: tuple[int, int] = (320, 180)) -> list[tuple[float, float]]:
+    """(segundo, parte de píxeles de borde) cada `step` entre start y end, con una sola lectura de ffmpeg en pequeño."""
+    import cv2
+    import numpy as np
+    from .env import ffmpeg
+    w, h = size
+    r = run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(step, end - start):.3f}", "-i", str(video),
+             "-vf", f"fps={1 / step:g},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "gray", "-"], text=False, encoding=None, errors=None)
+    if r.returncode != 0:
+        raise SystemExit(f"no se pudo leer {Path(video).name} para elegir el póster:\n" + (r.stderr or b"").decode("utf-8", "replace")[-600:])
+    data = np.frombuffer(r.stdout or b"", np.uint8)
+    frames = data[: data.size - data.size % (w * h)].reshape(-1, h, w)
+    return [(round(start + k * step, 3), float((cv2.Canny(f, 60, 160) > 0).mean())) for k, f in enumerate(frames)]
+
+
+def pick_poster_time(scores: list[tuple[float, float]], near: float = POSTER_NEAR_BEST, still: float = POSTER_STILL,
+                     hold: int = 3) -> float:
+    """El centro del primer tramo quieto (`hold` muestras seguidas con los bordes casi iguales) que ya tiene casi todo el
+    detalle del instante más cargado: la composición ya entró y todavía no llegó lo siguiente. Un fundido o un fotograma a
+    medio entrar no están quietos; un título solo no llega al umbral. Sin tramo quieto, el primer instante que llega.
+    Caso NemesIIS: elegía 5,5 s, con la frase siguiente ya en pantalla; el póster hecho a mano era de 4,5 s, y este es el
+    que sale ahora."""
+    if not scores:
+        return 0.0
+    floor = near * max(s for _, s in scores)
+    k = 0
+    while k < len(scores):
+        j = k
+        while j + 1 < len(scores) and abs(scores[j + 1][1] - scores[k][1]) <= still * max(scores[k][1], 1e-9):
+            j += 1
+        run = scores[k:j + 1]
+        if len(run) >= hold and min(s for _, s in run) >= floor:
+            return run[len(run) // 2][0]
+        k = j + 1
+    return next(t for t, s in scores if s >= floor)
+
+
+def poster(video: str | Path, out_webp: str | Path, at: float | None = None, size: tuple[int, int] | None = None,
+           quality: int = POSTER_QUALITY, work_dir: str | Path | None = None) -> dict:
+    """Póster WebP de un fotograma de `video` (el clip limpio, sin subtítulos). Sin `at`, lo elige en los primeros
+    segundos (`pick_poster_time`). `size`: ancho y alto finales (los del MP4 web)."""
+    import cv2
+    from .imgio import imread
+    from .media import frame_at, probe
+    video = Path(video); out = Path(out_webp)
+    picked = at is None
+    if picked:
+        dur = probe(video, loudness=False)["duration"]
+        at = pick_poster_time(edge_scores(video, min(POSTER_STEP, dur / 2), min(POSTER_WINDOW, max(dur * 0.5, POSTER_STEP))))
+    work = Path(work_dir) if work_dir else out.parent
+    work.mkdir(parents=True, exist_ok=True)
+    png = frame_at(video, float(at), work / f".{out.stem}-poster.png")
+    img = imread(png, cv2.IMREAD_COLOR)
+    png.unlink(missing_ok=True)
+    if img is None:
+        raise SystemExit(f"no se pudo sacar el fotograma {at} s de {video.name} para el póster")
+    if size and (img.shape[1], img.shape[0]) != tuple(size):
+        img = cv2.resize(img, tuple(size), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".webp", img, [cv2.IMWRITE_WEBP_QUALITY, int(quality)])
+    if not ok:
+        raise SystemExit("OpenCV no pudo codificar el póster en WebP")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(buf.tobytes())
+    return {"poster": str(out), "at": round(float(at), 3), "picked": picked, "source": str(video),
+            "size": [int(img.shape[1]), int(img.shape[0])], "bytes": out.stat().st_size}

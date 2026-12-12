@@ -86,7 +86,8 @@ plugin/                           EL PLUGIN (solo esto se instala; el resto del 
                                   markers (frases de resultado → before_after + draw check + kinetic; promesas → kinetic;
                                   cifras con unidad → chart counter, bar si se comparan, kinetic si son rango o lista)
     log.py                        registro de tiempo por orden (.frame28/log.jsonl, FRAME28_LOG) y `frame28 report` (+ `report note`)
-    cover.py                      portada/miniatura: composición estática + hyperframes snapshot
+    cover.py                      portada/miniatura: composición estática + hyperframes snapshot; póster WebP para la web
+                                  (`poster`: del clip limpio, en el primer tramo quieto con casi todo en pantalla)
     i18n.py                       extract/apply de textos traducidos; retime_words sobre el ritmo original
     brandsite.py                  marca desde la web del cliente (colores CSS y del logo, fuente con var(--…) resuelto, logo con variantes);
                                   ignora las variables de widgets de terceros (--oke-, --jdgm-…) y los colores por defecto de librerías;
@@ -97,7 +98,8 @@ plugin/                           EL PLUGIN (solo esto se instala; el resto del 
                                   de la Memoria) y anclas a la voz (`"word:x"`, `words_at: "auto"`) que build resuelve con words.json (F28-339)
     brandcheck.py                 nota de marca del storyboard antes del render (`storyboard brandcheck`): textos en pantalla
                                   contra la marca, el brief.md del montaje (Memoria + campaña) y la Memoria en JSON
-    render.py                     check (separa errores/contraste/falsos positivos) y render (+ hoja de contacto que cubre el vídeo entero)
+    render.py                     check (separa errores/contraste/falsos positivos) y render (+ hoja de contacto que cubre el vídeo entero);
+                                  `export web`: MP4 720p con faststart, póster sin subtítulos y VTT de cada idioma
     langs.py                      render de varios idiomas (`render --langs`, F28-482): base sin subtítulos una vez, capa transparente
                                   de cada idioma con `hyperframes snapshot` (un PNG por frase) y una pasada de ffmpeg que los compone
     imgio.py                      leer y escribir imágenes con rutas con acentos (F28-88)
@@ -171,6 +173,7 @@ frame28 clips batch work/clips.json s4 --brand think28 --video vertical.mp4 -o o
 frame28 i18n extract work/storyboard.json ; frame28 i18n apply work/storyboard.json strings.en.json --lang en
 frame28 captions export work/storyboard.en.json -o out/x-en.srt   # SRT de una versión traducida (subtítulos por frase del storyboard)
 frame28 render work/storyboard.json --langs es,en,pt -o out/x.mp4   # out/x-es.mp4, x-en.mp4…: la base una vez y cada idioma encima
+frame28 export web out/x-es.mp4 out/x-en.mp4 --storyboard work/storyboard.json   # out/web/: MP4 720p con faststart, póster webp del clip limpio y VTT
 frame28 report --rate 60 ; frame28 report note "director" --tokens 12000 --minutes 20   # tiempo por orden y coste del vídeo
 ```
 
