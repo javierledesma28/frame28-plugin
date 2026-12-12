@@ -1022,9 +1022,14 @@ def brand_set(name, accent, ink, font, tagline, as_json):
     que deja `brand from-site` cuando no lo encontró con certeza; hasta entonces build y cover se niegan."""
     import re
     import urllib.parse
-    from .build import on_accent_color, resolve_brand
+    from .build import local_brand_dirs, on_accent_color, resolve_brand
     if all(v is None for v in (accent, ink, font, tagline)):
         raise SystemExit("nada que guardar: --accent, --ink, --font o --tagline")
+    here = [b / f"{name}.json" for b in local_brand_dirs(Path.cwd())]
+    if not name.endswith(".json") and len([h for h in here if h.is_file()]) > 1:   # F28-489: no guardar en la que no se usa
+        rel = [h.relative_to(Path.cwd()).as_posix() for h in here]
+        raise SystemExit(f"hay dos marcas «{name}» en esta carpeta: {rel[0]} y {rel[1]} (los storyboards de work/ usan la "
+                         f"segunda). Di cuál con su ruta: frame28 brand set {rel[1]} --accent #RRGGBB (conviene dejar una sola)")
     path = resolve_brand(name, Path.cwd())
     d = json.loads(path.read_text(encoding="utf-8-sig"))
     for k, v in (("accent", accent), ("ink", ink)):

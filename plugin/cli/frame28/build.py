@@ -213,18 +213,28 @@ BUNDLED_BRANDS = Path(__file__).with_name("brands")
 USER_BRANDS = Path.home() / ".config" / "frame28" / "brands"
 
 
+def local_brand_dirs(d: Path) -> list[Path]:
+    """Las dos carpetas de marcas de una carpeta: `brands/` (lo que escribe `brand from-site` por defecto) y
+    `work/brands/` (donde la deja `brand from-site --out work/brands`, junto al montaje). Antes `brand set`, lanzado
+    desde la carpeta del caso, no encontraba la segunda (F28-489)."""
+    return [d / "brands"] + ([] if d.name == "work" else [d / "work" / "brands"])
+
+
 def resolve_brand(name_or_path: str, near: Path | None = None) -> Path:
-    """Orden: ruta explícita -> brands/<n>.json junto al proyecto o en las carpetas que lo contienen (un short en
-    work/clips/<id>/ encuentra la marca de work/brands/) -> ./brands -> ~/.config/frame28/brands -> incluidas."""
+    """Orden: ruta explícita -> brands/<n>.json y work/brands/<n>.json junto al proyecto o en las carpetas que lo
+    contienen (un short en work/clips/<id>/ encuentra la marca de work/brands/; un proyecto en out/, también) -> las
+    mismas en la carpeta actual -> ~/.config/frame28/brands -> incluidas."""
     p = Path(name_or_path)
     if p.suffix == ".json":
         for cand in ([p] + ([near / p, near.parent / p] if near and not p.is_absolute() else [])):
             if cand.exists():
                 return cand
-    cands = []
-    if near:
-        cands += [d / "brands" / f"{name_or_path}.json" for d in [near, *near.parents][:6]]
-    cands += [Path.cwd() / "brands" / f"{name_or_path}.json", USER_BRANDS / f"{name_or_path}.json", BUNDLED_BRANDS / f"{name_or_path}.json"]
+    cands: list[Path] = []
+    for d in ([near, *near.parents][:6] if near else []) + [Path.cwd()]:
+        for c in (b / f"{name_or_path}.json" for b in local_brand_dirs(d)):
+            if c not in cands:
+                cands.append(c)
+    cands += [USER_BRANDS / f"{name_or_path}.json", BUNDLED_BRANDS / f"{name_or_path}.json"]
     for c in cands:
         if c.exists():
             return c
@@ -247,7 +257,7 @@ def load_brand_file(path: Path) -> dict:
 
 def list_brands() -> dict[str, Path]:
     found: dict[str, Path] = {}
-    for d in (BUNDLED_BRANDS, USER_BRANDS, Path.cwd() / "brands"):
+    for d in (BUNDLED_BRANDS, USER_BRANDS, *reversed(local_brand_dirs(Path.cwd()))):   # gana la que gana en resolve_brand
         if d.exists():
             for f in d.glob("*.json"):
                 found[f.stem] = f

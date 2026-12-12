@@ -173,6 +173,8 @@ escalonadas, SplitText de GSAP). Los tiempos siguen siendo los `at` de cada pala
 la propone a partir de la web (colores del CSS y del logo, fuente, logo con variantes para fondo oscuro y de acento); si no encuentra el acento
 con certeza lo deja «a confirmar» con candidatos (`accent_pending`) y `build` se niega hasta `frame28 brand set cliente --accent "#RRGGBB"`,
 que guarda lo que elija el usuario (también `--font`, `--ink`, `--tagline`); `frame28 brand list` las enumera.
+Por nombre, una marca se busca en `brands/` y en `work/brands/` (con `brand from-site --out work/brands`) junto al
+storyboard, en las carpetas que lo contienen y en la carpeta actual; después en `~/.config/frame28/brands/` y en las incluidas.
 El `lower_third` muestra el isotipo de la marca; las `card` con `bg: accent` usan su color; la `brand_card` usa logo, tagline y endorsement.
 
 Tipografía y movimiento de la marca: `display_weight` (100–1000) y `display_tracking` (`-0.035em`, `2px`) para los

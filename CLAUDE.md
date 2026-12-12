@@ -315,8 +315,10 @@ instalación sin `[probado]` no recibe las versiones probadas: el instalador la 
   transcripciones y webs de clientes, y una inyección ejecutaría JS en el Chrome de check/render. Ids, tiempos, colores y
   rutas se validan; los valores de JS van con `json.dumps`; las rutas son relativas al storyboard y `..` solo al principio.
 - Limpieza de audio: `highpass 80` + `afftdn` (o `rnnoise` con modelo BSD en caché) + `loudnorm` en dos pasadas.
-- Marca por nombre (`"brand": "think28"`) o por ruta (`.json`, también relativa al storyboard); búsqueda `./brands/`
-  → `~/.config/frame28/brands/` → incluidas. `frame28 brand from-site <url>` la propone desde la web del cliente.
+- Marca por nombre (`"brand": "think28"`) o por ruta (`.json`, también relativa al storyboard); búsqueda `brands/` y
+  `work/brands/` junto al proyecto, en las carpetas que lo contienen y en la actual (F28-489) → `~/.config/frame28/brands/`
+  → incluidas. `frame28 brand from-site <url>` la propone desde la web del cliente; `brand set` se niega si en la carpeta
+  actual hay una en `brands/` y otra en `work/brands/` con el mismo nombre, y pide la ruta.
 - La traducción a otro idioma la hace el agente (sin API ni modelo local); el CLI solo extrae, aplica y retiming.
 - B-roll solo de Pexels/Pixabay (licencia comercial sin atribución) o material del usuario; licencia en sidecar.
 - **`fetch` descarga solo en el PC de quien monta, nunca en el servidor** (A-312, F28-358): sin cookies ni sesión del

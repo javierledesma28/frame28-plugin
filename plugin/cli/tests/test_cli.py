@@ -667,3 +667,26 @@ def test_build_takes_the_graphics_json_next_to_the_storyboard(tmp_path):
     assert r.exit_code == 0, r.output
     data = json.loads(r.output)
     assert data["graphics"].endswith("graphics.json") and any("b1 (box) pisa el texto 'RÓTULO'" in x for x in data["graphics_collisions"])
+
+
+def test_brand_set_finds_the_brand_left_in_work_brands(tmp_path, monkeypatch):
+    # F28-489, el log del montaje del Flipper: `brand from-site … --out work/brands` y después, desde la misma carpeta,
+    # `brand set blog-jl --accent #15803d` → «marca 'blog-jl' no encontrada»
+    pending = {"name": "blog-jl", "ink": "#111827", "accent_pending": True, "accent_candidates": [{"color": "#15803d"}]}
+    (tmp_path / "work" / "brands").mkdir(parents=True); (tmp_path / "brands").mkdir()
+    wb = write_json(tmp_path / "work" / "brands" / "blog-jl.json", pending)
+    monkeypatch.chdir(tmp_path)
+    r = run("brand", "set", "blog-jl", "--accent", "#15803d", "--json")
+    assert r.exit_code == 0, r.output
+    assert Path(json.loads(r.output)["brand"]).resolve() == wb.resolve()
+    d = json.loads(wb.read_text(encoding="utf-8"))
+    assert d["accent"] == "#15803d" and "accent_pending" not in d and "accent_candidates" not in d
+    assert run("brand", "show", "blog-jl").exit_code == 0 and "blog-jl" in run("brand", "list").output
+    # con otra del mismo nombre en brands/, no adivina: guardaría en una y los storyboards de work/ usarían la otra
+    other = write_json(tmp_path / "brands" / "blog-jl.json", pending)
+    r = CliRunner().invoke(main, ["brand", "set", "blog-jl", "--accent", "#000000"])
+    assert r.exit_code != 0 and "brands/blog-jl.json y work/brands/blog-jl.json" in r.output
+    assert "frame28 brand set work/brands/blog-jl.json --accent" in r.output
+    assert json.loads(other.read_text(encoding="utf-8")).get("accent") is None and json.loads(wb.read_text(encoding="utf-8"))["accent"] == "#15803d"
+    r = run("brand", "set", "work/brands/blog-jl.json", "--accent", "#16a34a")            # con la ruta, sí
+    assert r.exit_code == 0 and json.loads(wb.read_text(encoding="utf-8"))["accent"] == "#16a34a"

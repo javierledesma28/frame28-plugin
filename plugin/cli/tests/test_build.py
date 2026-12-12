@@ -672,3 +672,22 @@ def test_build_crosses_graphics_json_with_the_subtitles(tmp_path):
     gfx = {"events": [dict(ASP_EVENT, kind="editor_text")]}
     r = build.build_project(write_json(tmp_path / "storyboard.json", _nemesiis_sb()), tmp_path / "project", graphics=gfx)
     assert len(r["graphics_collisions"]) == 1 and "subtítulo 2" in r["graphics_collisions"][0]
+
+
+def test_brand_in_work_brands_is_found_from_the_case_folder(tmp_path, monkeypatch):
+    # F28-489: `brand from-site --out work/brands` y luego `brand set`, `cover -o out/…` o `build -o out/…` desde la
+    # carpeta del caso no la encontraban (solo miraban brands/)
+    (tmp_path / "work" / "brands").mkdir(parents=True)
+    (tmp_path / "work" / "clips" / "s1" / "brands").mkdir(parents=True)
+    custom = write_json(tmp_path / "work" / "brands" / "acme.json", {"name": "acme"})
+    monkeypatch.chdir(tmp_path)
+    assert build.resolve_brand("acme") == custom                                 # desde la carpeta del caso
+    assert build.resolve_brand("acme", near=tmp_path / "out" / "project") == custom   # proyecto fuera de work/
+    assert build.resolve_brand("acme", near=tmp_path / "work") == custom         # y desde work/, como antes
+    assert build.list_brands()["acme"] == custom
+    closer = write_json(tmp_path / "work" / "clips" / "s1" / "brands" / "acme.json", {"name": "acme"})
+    assert build.resolve_brand("acme", near=tmp_path / "work" / "clips" / "s1") == closer   # la más cercana manda
+    with pytest.raises(SystemExit) as e:
+        build.resolve_brand("otra", near=tmp_path / "work")
+    assert str(tmp_path / "work" / "brands" / "otra.json") in str(e.value) and str(tmp_path / "brands" / "otra.json") in str(e.value)
+    assert "work\\work" not in str(e.value) and "work/work" not in str(e.value)
