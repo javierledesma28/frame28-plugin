@@ -77,11 +77,133 @@ def gpu_decode_args(info: dict, fps: int, size: int | None) -> tuple[list[str], 
     return ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"], f"fps={fps},{scale}"
 
 
-def prep(video: str | Path, out_dir: str | Path, fps: int = 30, width: int | None = None) -> dict:
+# Diferencia entre la duración de la imagen y la de la voz que se da por buena (F28-480): unos fotogramas de más o de
+# menos al exportar una animación no son un desfase.
+SYNC_TOLERANCE = 0.5
+# El final que se corta de una toma tiene sonido (voz, un golpe, música) si su pico pasa de la media de la voz que sí entra
+# menos este margen (F28-480). Era un umbral fijo de -35 dB y una toma grabada bajo se cortaba sin aviso: voz con picos de
+# -38 dB y media de -41. En las dos tomas reales del caso que lo trajo, la voz que entra tiene una media de -25 y -26 dB y la
+# cola en silencio de sala, picos de -46 y -47: el umbral queda en -31/-32, con 14 dB de margen.
+TAIL_MARGIN_DB = 6.0
+# Por debajo de esto nunca es sonido, por baja que sea la voz (silencio digital, ruido de sala de una toma casi muda).
+TAIL_FLOOR_DB = -60.0
+# Si la voz no se pudo medir, el umbral fijo de antes.
+TAIL_SOUND_DB = -35.0
+
+
+def duration(path: str | Path) -> float:
+    """Solo la duración, con ffprobe y sin decodificar nada (0 si no se puede leer)."""
+    r = run([ffprobe(), "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)])
+    try:
+        return float((r.stdout or "").strip() or 0)
+    except ValueError:
+        return 0.0
+
+
+def decoded_duration(path: str | Path) -> float:
+    """Duración decodificando el audio (menos de un segundo para una toma de minutos): las tomas .webm de MediaRecorder
+    (el apuntador, cualquier grabación del navegador) no la guardan en la cabecera y ffprobe no la da."""
+    r = run([ffmpeg(), "-i", str(path), "-vn", "-f", "null", "-"])
+    t = re.findall(r"time=(\d+):(\d+):([\d.]+)", r.stderr or "")
+    if not t:
+        return 0.0
+    h, m, s = t[-1]
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+def offset_filter(offset: float, pad: bool = True) -> str:
+    """Filtro que pone una toma grabada aparte en el tiempo del vídeo: con `offset` > 0 descarta sus primeros segundos
+    (la cuenta regresiva del apuntador); con `offset` < 0 la voz entra ese tiempo después que la imagen. Con `pad`, `apad`
+    rellena con silencio y quien llama corta con `-t` a la duración del vídeo (sin `-t`, apad no termina nunca)."""
+    if offset > 0:
+        f = f"atrim=start={offset:.3f},asetpts=PTS-STARTPTS"
+    elif offset < 0:
+        f = f"adelay=delays={round(-offset * 1000)}:all=1"
+    else:
+        f = ""
+    return ",".join(x for x in (f, "apad" if pad else "") if x) or "anull"
+
+
+def volume_db(audio: str | Path, start: float = 0.0, end: float | None = None) -> tuple[float | None, float | None]:
+    """(media, pico) en dB de la toma entre `start` y `end` (en segundos desde su principio; sin `end`, hasta el final).
+
+    El tramo se corta con `atrim` sobre lo decodificado y no con `-ss` (F28-480): en un .webm de MediaRecorder (el
+    apuntador, cualquier grabación del navegador), sin índice, `-ss` no cae donde se pide y la medida arrastraba voz de antes
+    del corte (pico de -25 dB en una cola de ruido de -56). `atrim` cuenta desde el principio de la toma aunque sus marcas
+    de tiempo no empiecen en 0 (ffmpeg las desplaza sin `-copyts`), igual que el `atrim` que saca la voz."""
+    trim = f"atrim=start={max(start, 0):.3f}" + (f":end={end:.3f}" if end is not None else "")
+    r = run([ffmpeg(), "-i", str(audio), "-vn", "-af", f"{trim},volumedetect", "-f", "null", "-"])
+    err = r.stderr or ""
+    mean, peak = re.search(r"mean_volume: ([-\d.]+) dB", err), re.search(r"max_volume: ([-\d.]+) dB", err)
+    return (float(mean.group(1)) if mean else None), (float(peak.group(1)) if peak else None)
+
+
+def tail_threshold_db(voice_mean: float | None) -> float:
+    """Pico a partir del cual el final cortado de una toma tiene sonido: relativo a la voz que entra, no fijo."""
+    if voice_mean is None:
+        return TAIL_SOUND_DB
+    return max(voice_mean - TAIL_MARGIN_DB, TAIL_FLOOR_DB)
+
+
+def _separate_voice(audio: str | Path, out: Path, video_dur: float, offset: float, video_has_audio: bool) -> tuple[dict, list[str]]:
+    """voice.wav y audio16k.wav desde una toma grabada aparte, en el tiempo del vídeo y con su misma duración."""
+    name = Path(audio).name
+    ainfo = probe(audio, loudness=False)  # el volumen de la toma entera no sirve: se mide la voz que entra y la cola
+    if not ainfo.get("audio"):
+        raise SystemExit(f"prep: {name} no tiene pista de audio; --audio es la toma con la voz")
+    adur = float(ainfo.get("duration") or 0) or decoded_duration(audio)
+    if offset > 0 and adur and offset >= adur:
+        raise SystemExit(f"prep: --offset {offset:g} s deja vacía la toma de {name}, que dura {adur:.1f} s")
+    voice, a16 = out / "voice.wav", out / "audio16k.wav"
+    cmd = [ffmpeg(), "-v", "error", "-y", "-i", str(audio), "-vn", "-af", offset_filter(offset, pad=video_dur > 0)]
+    if video_dur > 0:
+        cmd += ["-t", f"{video_dur:.3f}"]
+    run_ok([*cmd, "-ac", "2", "-ar", "48000", str(voice)], f"prep: extraer la voz de {name}")
+    run_ok([ffmpeg(), "-v", "error", "-y", "-i", str(voice), "-ac", "1", "-ar", "16000", str(a16)],
+           f"prep: audio de 16 kHz de {name}")
+    source = {"path": str(audio), "offset": offset, "duration": adur}
+    warnings = [f"el vídeo trae audio propio y no se usa: la voz sale de {name}"] if video_has_audio else []
+    usable = adur - offset  # segundos de toma que caen desde el principio del vídeo en adelante
+    if video_dur and adur and usable > video_dur + SYNC_TOLERANCE:
+        source["trimmed_end_s"] = round(usable - video_dur, 2)
+        cut_at = video_dur + offset  # segundo de la toma en que termina el vídeo
+        voice_mean, _ = volume_db(audio, offset, cut_at)
+        _, peak = volume_db(audio, cut_at)
+        source.update({"voice_mean_db": voice_mean, "tail_peak_db": peak})
+        if peak is not None and peak > tail_threshold_db(voice_mean):
+            level = f", con la voz en una media de {voice_mean:.0f} dB" if voice_mean is not None else ""
+            warnings.append(f"la toma sigue {usable - video_dur:.1f} s después del final del vídeo y ahí hay sonido "
+                            f"(pico {peak:.0f} dB{level}): se cortó. Si es voz, alarga el vídeo o revisa --offset.")
+    elif video_dur and adur and usable < video_dur - SYNC_TOLERANCE:
+        source["silent_end_s"] = round(video_dur - usable, 2)  # la voz termina antes: el final queda en silencio
+    return {"voice": str(voice), "audio16k": str(a16), "audio_source": source}, warnings
+
+
+def prep(video: str | Path, out_dir: str | Path, fps: int = 30, width: int | None = None,
+         audio: str | Path | None = None, offset: float = 0.0, keep_voice: bool = False) -> dict:
     """Copia de trabajo: vídeo a `fps` sin audio, voz tal cual (48k estéreo) y mono 16k para ASR. La limpieza y la
     sonoridad las pone `audio.clean` (dos pasadas, al `--lufs` pedido): aquí antes se normalizaba a -16 LUFS en una
-    pasada e `--denoise none` ignoraba `--lufs` (F28-93)."""
-    out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
+    pasada e `--denoise none` ignoraba `--lufs` (F28-93).
+
+    Vídeo mudo + voz grabada aparte (F28-480: una animación de HyperFrames, After Effects o Canva y la toma del
+    apuntador): con `audio` la voz sale de esa toma; `offset` descarta sus primeros segundos (o, negativo, retrasa la voz)
+    y la toma se rellena con silencio o se corta a la duración del vídeo. Con `keep_voice` solo se rehace clip.mp4: la voz
+    ya preparada en `out_dir` no se toca, para cambiar la imagen sin repetir la limpieza ni la transcripción."""
+    out = Path(out_dir)
+    if keep_voice and (audio or offset):
+        raise SystemExit("prep: --keep-voice deja la voz como está; no se combina con --audio ni con --offset")
+    if offset and not audio:
+        raise SystemExit("prep: --offset es el desfase de la toma de --audio; sin --audio no hay nada que desplazar")
+    previous: dict = {}
+    if keep_voice:
+        if not (out / "voice.wav").is_file():
+            raise SystemExit(f"prep --keep-voice: no hay voice.wav en {out}. La primera vez, prep sin --keep-voice "
+                             "(con --audio si la voz se grabó aparte).")
+        try:
+            previous = json.loads((out / "probe.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            previous = {}
+    out.mkdir(parents=True, exist_ok=True)
     info = probe(video)
     vf = f"fps={fps}" + scale_filter(info.get("video") or {}, width)
     clip = out / "clip.mp4"
@@ -97,7 +219,28 @@ def prep(video: str | Path, out_dir: str | Path, fps: int = 30, width: int | Non
     if r.returncode != 0:
         raise SystemExit(r.stderr)
     result = {"clip": str(clip), "probe": info, "fps": fps, "decoder": decoder}
-    if info["audio"]:
+    warnings: list[str] = []
+    video_dur = float(info.get("duration") or 0)
+    if keep_voice:
+        voice = out / "voice.wav"
+        result.update({k: previous[k] for k in ("voice", "audio16k", "audio", "audio_source") if k in previous})
+        result.setdefault("voice", str(voice))
+        if (out / "audio16k.wav").is_file():
+            result.setdefault("audio16k", str(out / "audio16k.wav"))
+        result["voice_kept"] = True
+        vdur = duration(voice)
+        if vdur and video_dur and abs(vdur - video_dur) > SYNC_TOLERANCE:
+            warnings.append(f"la voz dura {vdur:.1f} s y el vídeo nuevo {video_dur:.1f} s: revisa que la animación "
+                            "siga el mismo guion antes de montar")
+    elif audio:
+        extra, warnings = _separate_voice(audio, out, video_dur, offset, bool(info.get("audio")))
+        result.update(extra)
+    elif not info["audio"]:
+        warnings.append("el vídeo no tiene audio: si la voz se grabó aparte, `frame28 prep <vídeo> --audio <toma> "
+                        "--offset <s>`; sin voz no hay transcripción ni subtítulos")
+    if warnings:
+        result["warnings"] = warnings
+    if info["audio"] and not keep_voice and not audio:
         voice = out / "voice.wav"; a16 = out / "audio16k.wav"
         run_ok([ffmpeg(), "-v", "error", "-y", "-i", str(video), "-vn", "-ac", "2", "-ar", "48000", str(voice)],
                f"prep: extraer la voz de {Path(video).name}")

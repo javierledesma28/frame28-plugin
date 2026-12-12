@@ -151,14 +151,23 @@ def probe(video, as_json):
 @click.option("--denoise", default="afftdn", show_default=True, type=click.Choice(["none", "afftdn", "rnnoise", "deepfilter"]), help="limpieza de la voz")
 @click.option("--lufs", default=-14.0, show_default=True)
 @click.option("--gpu/--cpu", default=None, help="NVENC o libx264; sin indicarlo, la GPU si la máquina la tiene (FRAME28_ENCODER=auto|nvenc|cpu)")
+@click.option("--audio", "audio", type=click.Path(exists=True, dir_okay=False), default=None,
+              help="Voz grabada aparte (vídeo mudo + toma del apuntador, .webm/.wav/.m4a): la voz sale de aquí y no del vídeo")
+@click.option("--offset", default=0.0, type=float, show_default=True,
+              help="Segundos del principio de la toma de --audio que se descartan (la cuenta regresiva); negativo: la voz entra ese tiempo después que la imagen")
+@click.option("--keep-voice", "--solo-video", "keep_voice", is_flag=True,
+              help="Solo rehacer clip.mp4 con un vídeo nuevo: la voz ya preparada en -o se queda como está (ni se vuelve a limpiar ni a transcribir)")
 @click.option("--json", "as_json", is_flag=True)
-def prep(video, out_dir, fps, width, denoise, lufs, gpu, as_json):
-    """Copia de trabajo: clip.mp4 a 30 fps sin audio + voice.wav limpia y normalizada + audio16k.wav para ASR."""
+def prep(video, out_dir, fps, width, denoise, lufs, gpu, audio, offset, keep_voice, as_json):
+    """Copia de trabajo: clip.mp4 a 30 fps sin audio + voice.wav limpia y normalizada + audio16k.wav para ASR.
+
+    Animación muda y voz grabada aparte: `frame28 prep anim.mp4 --audio toma.webm --offset 2 -o work`. Si después cambia
+    la animación: `frame28 prep anim-v2.mp4 --keep-voice -o work`."""
     from .media import prep as _prep
     if gpu is not None:
         from .env import use_gpu_encoder; use_gpu_encoder(gpu)
-    r = _prep(video, out_dir, fps, width)
-    if r.get("voice"):
+    r = _prep(video, out_dir, fps, width, audio=audio, offset=offset, keep_voice=keep_voice)
+    if r.get("voice") and not keep_voice:
         from .audio import clean
         from .env import ffmpeg, run_ok
         voice = Path(r["voice"]); raw = voice.with_name("voice_raw.wav"); tmp = voice.with_name("voice.clean.wav")
@@ -170,6 +179,8 @@ def prep(video, out_dir, fps, width, denoise, lufs, gpu, as_json):
         run_ok([ffmpeg(), "-v", "error", "-y", "-i", str(voice), "-ac", "1", "-ar", "16000", r["audio16k"]],
                "prep: audio de 16 kHz para la transcripción")
         r["audio"] = {"denoise": denoise, "lufs": lufs, "before": c["before"], "after": c["after"], "raw": str(raw)}
+        # probe.json con la limpieza: `prep --keep-voice` la conserva al rehacer solo la imagen
+        Path(out_dir, "probe.json").write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
     out(r, as_json or True)
 
 

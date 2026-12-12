@@ -147,6 +147,9 @@ frame28 fetch <url> --rights own           # opcional: trae el vídeo de su enla
                                            # JSON `needs` (rights: el aviso y sus respuestas; pick: qué vídeo; limit: pasa del tope)
                                            # --audio, --subs es, --section 1:20-2:05, --info (solo datos), --force
 frame28 prep input.mp4 -o work             # clip 30 fps sin audio, voz limpia a -14 LUFS (+voice_raw.wav), audio16k.wav; NVENC si hay GPU (--cpu lo evita)
+                                           # vídeo mudo + voz aparte: --audio toma.webm --offset 2 (descarta la cuenta regresiva;
+                                           # la toma se corta o rellena a la duración del vídeo y avisa si cortó voz); si luego
+                                           # cambia la imagen: prep anim-v2.mp4 --keep-voice (alias --solo-video) no toca la voz (F28-480)
 frame28 transcribe work/audio16k.wav -o work --lang es   # --device auto (GPU si `doctor` la da por lista, si no CPU); --script nombres.txt sesga nombres propios
 frame28 cut plan work/words.json --audio work/voice.wav -o work/cuts.json && frame28 cut apply work/clip.mp4 work/cuts.json --audio work/voice.wav --words work/words.json --captions work/captions.json -o work/cut
 frame28 reframe work/cut/clip.mp4 -o work/cut/vertical.mp4 --path work/cut/reframe.json [--mode blur]   # solo si el destino es vertical
@@ -369,6 +372,11 @@ instalación sin `[probado]` no recibe las versiones probadas: el instalador la 
   exige whisper-cpp compilado (no usar; importar `words.srt` con `--preserve-cues` si hace falta).
 - **HyperFrames no admite un `<video data-start>` dentro de otro elemento temporizado** (`video_nested_in_timed_element`):
   el contenedor del `broll` no lleva `data-start`; su visibilidad va por opacidad.
+- **Un tramo de una toma .webm del navegador se mide con `atrim`, nunca con `-ss`** (F28-480): MediaRecorder no escribe
+  índice ni duración, y `-ss` cae antes de donde se pide (pico de -25 dB en una cola de ruido de -56). Las tomas del
+  apuntador empiezan en 0 y son continuas; y aunque no empezaran en 0, `atrim` cuenta desde el principio (ffmpeg desplaza
+  las marcas sin `-copyts`). Si algo «tiene sonido» se decide contra la voz de esa misma toma (`media.tail_threshold_db`),
+  no con un umbral fijo: con -35 dB fijos, una toma grabada bajo (voz de -41 dB de media) se cortaba sin aviso.
 - **Las etiquetas de color de un vídeo crudo van antes de `-i`** (F28-340, ffmpeg 9.0.2): `-colorspace bt709` después de
   `-i` no etiqueta, **convierte** los planos desde BT.601 y solo guarda `color_space`; antes de `-i` solo etiqueta y guarda las
   tres. Era el salto de color al entrar la máscara: la piel bajaba 4,6 de luma de un fotograma al siguiente (R −4,3, G −6,7);

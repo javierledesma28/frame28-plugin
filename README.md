@@ -196,7 +196,8 @@ cada petición a tu cuenta.
 Y el CLI a mano, para quien prefiera la terminal:
 
 ```bash
-frame28 prep charla.mp4 -o work
+frame28 prep charla.mp4 -o work                               # o, animación muda y voz grabada aparte:
+#   frame28 prep anim.mp4 --audio toma.webm --offset 2 -o work  (2 s de cuenta regresiva fuera)
 frame28 transcribe work/audio16k.wav -o work --lang es
 frame28 speaker work/clip.mp4
 frame28 build work/storyboard.json -o work/project && frame28 render work/project -o out/charla.mp4
