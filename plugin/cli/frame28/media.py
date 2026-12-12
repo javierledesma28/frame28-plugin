@@ -262,10 +262,27 @@ def sheet_plan(duration: float, max_frames: int = 48) -> tuple[float, int, int]:
     return round(duration / (cols * rows), 3), cols, rows
 
 
-def sheet(video: str | Path, out_png: str | Path, every: float = 1.0, cols: int = 4, rows: int = 5, width: int = 480) -> Path:
-    """Hoja de contacto: un fotograma cada `every` segundos, en rejilla cols×rows."""
-    r = run([ffmpeg(), "-v", "error", "-y", "-i", str(video), "-vf",
-             f"fps=1/{every},scale={width}:-1,tile={cols}x{rows}", "-frames:v", "1", str(out_png)])
+def sheet_vf(every: float, cols: int, rows: int, width: int = 480, marks: list[dict] | None = None, src_width: int = 1920) -> str:
+    """Filtro de la hoja de contacto. `marks`: cajas que se dibujan sobre cada fotograma antes de reducirlo, en píxeles del
+    vídeo: {bbox, color} y, si solo valen en un tramo, {start, end} (la franja de los subtítulos y lo que tapan, F28-485)."""
+    thick = max(4, round(2 * src_width / width))
+    boxes = []
+    for m in marks or []:
+        x0, y0, x1, y1 = (int(v) for v in m["bbox"])
+        when = f":enable='between(t,{float(m['start']):.2f},{float(m['end']):.2f})'" if "start" in m and "end" in m else ""
+        boxes.append(f"drawbox=x={x0}:y={y0}:w={max(1, x1 - x0)}:h={max(1, y1 - y0)}:color={m.get('color', 'yellow@0.8')}:t={thick}{when}")
+    return ",".join([*boxes, f"fps=1/{every}", f"scale={width}:-1", f"tile={cols}x{rows}"])
+
+
+def sheet(video: str | Path, out_png: str | Path, every: float = 1.0, cols: int = 4, rows: int = 5, width: int = 480,
+          marks: list[dict] | None = None) -> Path:
+    """Hoja de contacto: un fotograma cada `every` segundos, en rejilla cols×rows; con `marks`, cajas dibujadas encima."""
+    src_width = 1920
+    if marks:
+        import cv2
+        cap = cv2.VideoCapture(str(video)); src_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1920; cap.release()
+    r = run([ffmpeg(), "-v", "error", "-y", "-i", str(video), "-vf", sheet_vf(every, cols, rows, width, marks, src_width),
+             "-frames:v", "1", str(out_png)])
     if r.returncode != 0:
         raise SystemExit(r.stderr)
     return Path(out_png)

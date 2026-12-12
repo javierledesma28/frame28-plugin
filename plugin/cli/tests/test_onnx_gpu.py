@@ -129,7 +129,8 @@ def test_ocr_engine_runs_on_cpu_unless_cuda_is_asked_for(monkeypatch):
     monkeypatch.setattr(env, "onnx_providers", lambda gpu=None, available=None: ["CUDAExecutionProvider", "CPUExecutionProvider"] if gpu is not False else CPU)
     graphics._ocr_engine()
     graphics._ocr_engine(False)
-    assert seen == [None, None]
+    assert len(seen) == 2 and not any("EngineConfig.onnxruntime.use_cuda" in p for p in seen)
+    assert all(p["Global.log_level"] == "error" for p in seen)   # sin esto, una docena de líneas INFO en cada build (F28-485)
     graphics._ocr_engine(True)
     monkeypatch.setenv(env.ONNX_ENV, "gpu")
     graphics._ocr_engine()

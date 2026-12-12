@@ -75,7 +75,9 @@ plugin/                           EL PLUGIN (solo esto se instala; el resto del 
     matte.py                      RobustVideoMatting: alfa limpiado (`alpha_lut`) y VP9 por tubería, tramos con caché para lo que va
                                   detrás (`segment_plan`, `ensure_segments`; los llama build) y speaker_layout (bbox del hablante en el lienzo)
     pose.py                       MediaPipe Pose: track, gestos de señalar → pointers propuestos, face_box
-    graphics.py                   RapidOCR: texto ya presente en el vídeo, marca de agua, tarjetas, zonas libres 3x3, colisiones
+    graphics.py                   RapidOCR: texto ya presente en el vídeo, marca de agua, tarjetas, zonas libres 3x3, colisiones;
+                                  subtítulos que tapan texto del vídeo (`caption_text_check`: OCR de la franja de abajo solo
+                                  donde está quieto, caché en `.frame28/text/`, F28-485)
     reframe.py                    apaisado → 9:16/1:1: crop siguiendo la cara (zona muerta, suavizado) o blur; map_gestures/map_canvas_point
                                   (`reframe-map`: pointers y puntos del lienzo apaisado al vertical sin repetir la detección)
     captions.py                   default_canvas, paginado por palabras (pages/karaoke), cues SRT/VTT legibles, subtítulos por frase
@@ -166,7 +168,8 @@ frame28 graphics work/clip.mp4 -o work/graphics.json --annotate work/graphics.pn
 frame28 matte --plan work/cut/storyboard.json       # qué tramos pide lo que va detrás y cuánto tardarán; los calcula `build`, con caché
 frame28 matte work/cut/clip.mp4 --start 4.3 --end 6.8 -o work/cut/alpha.webm       # a mano, solo para un `behind` con su `matte` propio
 frame28 storyboard scaffold --captions work/captions.json --brand mimarca --watermark "Frame28 Studio" --cierre   # vídeo ya producido: storyboard de partida
-frame28 build work/cut/storyboard.json -o work/cut/project [--graphics work/graphics.json] && frame28 check work/cut/project && frame28 render work/cut/project -o out/x.mp4
+frame28 build work/cut/storyboard.json -o work/cut/project [--graphics work/graphics.json] [--no-text-check] && frame28 check work/cut/project && frame28 render work/cut/project -o out/x.mp4
+                                           # build avisa si un subtítulo tapa texto del vídeo (OCR con caché); toma el graphics.json de al lado
 frame28 cover out/x.mp4 --at 12.0 -o out/cover.png --title "Línea 1|Línea 2" --brand think28
 frame28 clips markers work/cut/captions.json --lang es --words work/cut/words.json --side right -o work/cut/markers.json   # overlays propuestos en frases de resultado y promesa
 frame28 clips plan work/captions.json --lang es -o work/clips.json   # shorts: cut, reframe, scaffold, build, render

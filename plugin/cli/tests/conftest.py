@@ -70,6 +70,28 @@ def _encoder_cpu(monkeypatch):
     monkeypatch.setenv(env.ENCODER_ENV, "cpu")
 
 
+def _real_band_scan():
+    from frame28 import graphics
+    return graphics.band_scan
+
+
+REAL_BAND_SCAN = _real_band_scan()   # antes de que el fixture de abajo lo sustituya
+
+
+def _band_scan_off(*a, **k):
+    raise SystemExit("pruebas: sin OCR de la franja de subtítulos")
+
+
+@pytest.fixture(autouse=True)
+def _sin_ocr_de_franja(monkeypatch):
+    """Ningún `build` de las pruebas lee con el OCR el vídeo de origen (F28-485): en la carpeta principal los storyboards de
+    poc/ tienen su vídeo al lado y cada build costaría segundos y dejaría una caché en poc/*/.frame28/text/. Con
+    SystemExit, `caption_text_check` queda `skipped` sin escribir caché (como sin ffmpeg). Las pruebas de la franja
+    ponen su propio `band_scan` (o el real, guardado en `REAL_BAND_SCAN`)."""
+    from frame28 import graphics
+    monkeypatch.setattr(graphics, "band_scan", _band_scan_off)
+
+
 @pytest.fixture(scope="session")
 def repo() -> Path:
     return REPO

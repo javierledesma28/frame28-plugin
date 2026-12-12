@@ -1087,20 +1087,24 @@ def brand_init(name, base, to_user, accent, logo):
 @main.command()
 @click.argument("storyboard", type=click.Path(exists=True))
 @click.option("-o", "--out", "out_dir", required=True, type=click.Path())
-@click.option("--graphics", "graphics_json", type=click.Path(exists=True), default=None, help="graphics.json de `frame28 graphics`: avisa de overlays que pisan gráficos del vídeo")
+@click.option("--graphics", "graphics_json", type=click.Path(exists=True), default=None,
+              help="graphics.json de `frame28 graphics`: avisa de overlays y subtítulos que pisan gráficos del vídeo (por defecto, el graphics.json junto al storyboard si lo hay)")
 @click.option("--no-matte", is_flag=True, help="No calcular las máscaras que falten: solo avisa (lo de detrás queda delante del hablante)")
+@click.option("--no-text-check", is_flag=True, help="No leer con el OCR la franja de los subtítulos del vídeo (el aviso de subtítulo que tapa un rótulo)")
 @click.option("--gpu/--cpu", default=None, help="RVM en CUDA o en CPU para las máscaras; sin indicarlo, CUDA si el extra gpu la trae")
 @click.option("--json", "as_json", is_flag=True)
-def build(storyboard, out_dir, graphics_json, no_matte, gpu, as_json):
-    """storyboard.json → proyecto HyperFrames (index.html + assets copiados). Con --graphics avisa de overlays que pisan gráficos del vídeo.
-    Si algo va detrás del hablante sin `matte` propio, calcula la máscara de cada tramo (minutos; `frame28 matte --plan` lo estima) y la guarda en caché."""
+def build(storyboard, out_dir, graphics_json, no_matte, no_text_check, gpu, as_json):
+    """storyboard.json → proyecto HyperFrames (index.html + assets copiados). Avisa si un subtítulo tapa texto del vídeo
+    (lee la franja de abajo con el OCR la primera vez y la guarda en caché) y, con graphics.json, de overlays que pisan
+    gráficos del vídeo. Si algo va detrás del hablante sin `matte` propio, calcula la máscara de cada tramo (minutos;
+    `frame28 matte --plan` lo estima) y la guarda en caché."""
     from .build import build_project
-    r = build_project(storyboard, out_dir, make_matte=not no_matte, gpu=gpu)
+    if not graphics_json and (Path(storyboard).parent / "graphics.json").is_file():
+        graphics_json = str(Path(storyboard).parent / "graphics.json")
+    gfx = json.loads(Path(graphics_json).read_text(encoding="utf-8-sig")) if graphics_json else None
+    r = build_project(storyboard, out_dir, make_matte=not no_matte, gpu=gpu, text_check=not no_text_check, graphics=gfx)
     if graphics_json:
-        from .graphics import collisions
-        sb = json.loads(Path(storyboard).read_text(encoding="utf-8-sig"))
-        gfx = json.loads(Path(graphics_json).read_text(encoding="utf-8-sig"))
-        r["graphics_collisions"] = collisions(sb, gfx)
+        r["graphics"] = graphics_json
     out(r, as_json or True)
 
 

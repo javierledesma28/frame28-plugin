@@ -606,3 +606,34 @@ def test_doctor_requires_node_22():
     from frame28.doctor import NODE_MIN, node_major
     assert NODE_MIN == 22
     assert node_major("v18.19.0") == 18 and node_major("v22.11.0") == 22 and node_major("") == 0 and node_major("x") == 0
+
+
+def test_render_sheet_marks_the_subtitle_band_and_what_it_covers(tmp_path):
+    # F28-485: la hoja de contacto dibuja la franja de los subtítulos (amarilla, siempre) y el texto del vídeo que un
+    # subtítulo tapa (rojo, solo en sus segundos), con lo que build dejó en caption-band.json
+    from frame28.media import sheet_vf
+    from frame28.render import SHEET_HIT_PAD, sheet_marks
+    assert sheet_marks(tmp_path) == []
+    write_json(tmp_path / "caption-band.json", {"canvas": [1920, 1080], "band": [40, 908, 1880, 1024],
+                                                "hits": [{"start": 20.5, "end": 22.56, "bbox": [652, 945, 1268, 977], "caption": 4}]})
+    marks = sheet_marks(tmp_path)
+    p = SHEET_HIT_PAD
+    assert marks[0] == {"bbox": [40, 908, 1880, 1024], "color": "yellow@0.85"}
+    assert marks[1] == {"bbox": [652 - p, 945 - p, 1268 + p, 977 + p], "color": "red@0.95", "start": 20.5, "end": 22.56}
+    vf = sheet_vf(3.083, 6, 8, 480, marks, 1920)
+    assert vf.startswith("drawbox=x=40:y=908:w=1840:h=116:color=yellow@0.85:t=8,")       # antes de reducir: en px del lienzo
+    assert f"drawbox=x={652 - p}:y={945 - p}:w={616 + 2 * p}:h={32 + 2 * p}:color=red@0.95:t=8:enable='between(t,20.50,22.56)'," in vf
+    assert vf.endswith("fps=1/3.083,scale=480:-1,tile=6x8")
+    assert sheet_vf(1.0, 4, 5) == "fps=1/1.0,scale=480:-1,tile=4x5"                       # sin marcas, la de siempre
+
+
+def test_build_takes_the_graphics_json_next_to_the_storyboard(tmp_path):
+    sb = {"version": 1, "source": {"video": "clip.mp4", "duration": 10.0}, "duration": 10.0, "brand": "think28",
+          "overlays": [{"type": "box", "id": "b1", "x": 100, "y": 100, "text": "Hola", "start": 1, "end": 5}]}
+    write_json(tmp_path / "storyboard.json", sb)
+    write_json(tmp_path / "graphics.json", {"events": [{"kind": "editor_text", "text": "RÓTULO", "bbox": [90, 90, 400, 160],
+                                                        "start": 0.0, "end": 8.0}]})
+    r = run("build", tmp_path / "storyboard.json", "-o", tmp_path / "project")
+    assert r.exit_code == 0, r.output
+    data = json.loads(r.output)
+    assert data["graphics"].endswith("graphics.json") and any("b1 (box) pisa el texto 'RÓTULO'" in x for x in data["graphics_collisions"])

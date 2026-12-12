@@ -43,6 +43,16 @@ Un storyboard es un JSON que describe **qué aparece, cuándo y dónde** sobre e
   palabras que van apareciendo al decirse (estilo TikTok/Shorts); `karaoke` = la página entera visible y la palabra actual
   en color de acento. `frame28 captions pages work/words.json` muestra el paginado antes de renderizar. Con `caption_style`
   el bloque `captions` se ignora.
+- **Subtítulos que tapan texto del vídeo.** En un vídeo ya producido (una animación, un tutorial con rótulos), `frame28
+  build` lee con el OCR la franja de abajo de `source.video` y avisa de cada subtítulo que tapa un rótulo: «subtítulo 5
+  (20.5–22.6 s, «…») tapa el texto del vídeo «…» (y 945–977): … (caption_style.bottom >= 147)». Se arregla acortando o
+  partiendo la frase, moviendo el rótulo o subiendo los subtítulos con `caption_style.bottom` (vale también con subtítulos
+  por frase). Solo lee lo que está quieto: en un vídeo de persona hablando casi no corre. La primera vez tarda unos
+  segundos (7–8 s para 2,5 min de vídeo); el resultado queda en caché en `.frame28/text/` junto al storyboard y sirve a
+  todos sus idiomas. `--no-text-check` lo salta. Si hay un `graphics.json` (de `frame28 graphics`) junto al storyboard,
+  `build` lo usa sin pedirlo y cruza también sus textos con los subtítulos. La hoja de contacto del render dibuja la
+  franja de los subtítulos en amarillo y, en rojo, el texto tapado en los fotogramas donde choca (lo deja `build` en
+  `caption-band.json` del proyecto).
 
 ## Storyboard de partida (`storyboard scaffold`)
 

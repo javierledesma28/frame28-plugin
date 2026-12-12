@@ -588,3 +588,87 @@ def test_brand_display_tokens_are_validated():
     assert any("display_tracking" in e for e in build.brand_errors({"display_tracking": "1em; } body { color: red"}))
     assert any("display_weight" in e for e in build.brand_errors({"display_weight": "bold"}))
     assert build.brand_errors({"display_weight": 800, "display_tracking": "-0.035em", "motion": {"standard_ms": 240}}) == []
+
+
+# ---------- subtítulos sobre texto del vídeo (F28-485) ----------
+ASP_EVENT = {"kind": "text", "text": "ASP.NET Core y .NET 5 o posterior: no afectados", "bbox": [652, 945, 1268, 977],
+             "start": 20.5, "end": 24.0}
+
+
+def _small_video(path):
+    import cv2
+    import numpy as np
+    vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 2, (192, 108))
+    for _ in range(4):
+        vw.write(np.full((108, 192, 3), 200, np.uint8))
+    vw.release()
+
+
+def _nemesiis_sb(**kw):
+    return {"version": 1, "canvas": {"width": 1920, "height": 1080, "fps": 30}, "source": {"video": "clip.mp4", "duration": 30.0},
+            "duration": 30.0, "overlays": [], "brand": "think28",
+            "captions": [{"start": 17.0, "end": 19.9, "text": "Una sola request."},
+                         {"start": 20.0, "end": 22.6, "text": "Sin usuario, sin contraseña y sin que nadie haga clic."}], **kw}
+
+
+def test_phrase_caption_box_grows_a_line_when_the_text_does_not_fit():
+    one = build.phrase_caption_box("Una frase corta.", 1920, 1080, 56, 40)
+    two = build.phrase_caption_box("palabra " * 60, 1920, 1080, 56, 40)
+    assert one[3] == two[3] == 1080 - 56                               # el borde de abajo, donde lo pone el CSS
+    assert one[0] > 600 and one[2] < 1320                              # centrada y estrecha
+    assert two[0] == 40 and two[2] == 1880 and (one[3] - one[1]) * 2 < (two[3] - two[1])
+    vert = build.page_caption_box(["UNA", "PÁGINA"], 1080, 1920, 200, 64)
+    assert vert[3] == 1920 - 200 and 0 < vert[0] < vert[2] < 1080
+
+
+def test_build_warns_when_a_subtitle_covers_text_of_the_video(tmp_path, monkeypatch):
+    # El E2E de NemesIIS: el subtítulo 2 tapaba «ASP.NET Core y .NET 5 o posterior: no afectados» y nadie lo vio antes del
+    # render (brandcheck 100/100). Ahora build lo dice y deja la franja y el choque para la hoja de contacto.
+    from frame28 import graphics as G
+    _small_video(tmp_path / "clip.mp4")
+    seen = []
+
+    def fake_scan(video, band, canvas, fps=G.BAND_FPS, gpu=None, max_ocr=G.BAND_MAX_OCR):
+        seen.append(gpu)
+        return {"events": [ASP_EVENT], "samples": 60, "ocr_calls": 4, "partial": False, "seconds": 2.0}
+
+    monkeypatch.setattr(G, "band_scan", fake_scan)
+    sb = write_json(tmp_path / "storyboard.json", _nemesiis_sb())
+    r = build.build_project(sb, tmp_path / "project", gpu=True)
+    assert seen == [None]                                              # el OCR, en CPU aunque las máscaras vayan en GPU
+    w = [x for x in r["warnings"] if "tapa el texto del vídeo" in x]
+    assert len(w) == 1 and w[0].startswith("subtítulo 2 (20.5–22.6 s") and "caption_style.bottom >= 147" in w[0]
+    assert r["text_check"]["status"] == "ok" and len(r["text_check"]["hits"]) == 1
+    band = json.loads((tmp_path / "project" / "caption-band.json").read_text(encoding="utf-8"))
+    assert band["canvas"] == [1920, 1080] and band["band"][3] == 1080 - 56 and band["band"][1] == 958   # una línea: 66 px
+    assert band["hits"] == [{"start": 20.5, "end": 22.6, "bbox": [652, 945, 1268, 977], "caption": 1}]
+    # con los subtítulos más arriba, nada
+    r = build.build_project(write_json(sb, _nemesiis_sb(caption_style={"bottom": 147})), tmp_path / "project")
+    assert not [x for x in r["warnings"] if "tapa el texto" in x] and r["text_check"]["hits"] == []
+
+
+def test_build_text_check_can_be_turned_off_and_needs_subtitles(tmp_path, monkeypatch):
+    from frame28 import graphics as G
+    _small_video(tmp_path / "clip.mp4")
+    monkeypatch.setattr(G, "band_scan", lambda *a, **k: pytest.fail("no tenía que leer el vídeo"))
+    sb = write_json(tmp_path / "storyboard.json", _nemesiis_sb())
+    r = build.build_project(sb, tmp_path / "project", text_check=False)
+    assert r["text_check"] == {"status": "off", "hits": []}
+    assert json.loads((tmp_path / "project" / "caption-band.json").read_text(encoding="utf-8"))["hits"] == []   # la franja, sí
+    r = build.build_project(write_json(sb, _nemesiis_sb(captions=[])), tmp_path / "project")
+    assert "text_check" not in r and not (tmp_path / "project" / "caption-band.json").exists()   # y no queda la vieja
+
+
+def test_build_without_ffmpeg_still_builds(tmp_path):
+    # el fixture de conftest hace de «sin ffmpeg»: el aviso no se da, pero el build sigue (y no deja caché)
+    _small_video(tmp_path / "clip.mp4")
+    r = build.build_project(write_json(tmp_path / "storyboard.json", _nemesiis_sb()), tmp_path / "project")
+    assert r["text_check"]["status"] == "skipped" and (tmp_path / "project" / "index.html").exists()
+    assert not (tmp_path / ".frame28" / "text").exists()
+
+
+def test_build_crosses_graphics_json_with_the_subtitles(tmp_path):
+    _small_video(tmp_path / "clip.mp4")
+    gfx = {"events": [dict(ASP_EVENT, kind="editor_text")]}
+    r = build.build_project(write_json(tmp_path / "storyboard.json", _nemesiis_sb()), tmp_path / "project", graphics=gfx)
+    assert len(r["graphics_collisions"]) == 1 and "subtítulo 2" in r["graphics_collisions"][0]

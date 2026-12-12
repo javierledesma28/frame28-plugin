@@ -125,9 +125,32 @@ def render(project: str | Path, output: str | Path, quality: str = "high", crf: 
            **({"workers": int(workers)} if workers else {}), **({"gpu": True} if gpu else {})}
     if ok and make_sheet:
         every, cols, rows = sheet_plan(probe(output, loudness=False)["duration"])
-        res["sheet"] = str(sheet(output, output.with_name(output.stem + "_sheet.png"), every, cols, rows))
+        res["sheet"] = str(sheet(output, output.with_name(output.stem + "_sheet.png"), every, cols, rows, marks=sheet_marks(project)))
         res["sheet_every"] = every
     return res
+
+
+SHEET_BAND_COLOR = "yellow@0.85"   # franja de los subtítulos, en todos los fotogramas
+SHEET_HIT_COLOR = "red@0.95"       # texto del vídeo tapado por un subtítulo, mientras dura el choque
+SHEET_MAX_HITS = 40
+SHEET_HIT_PAD = 10      # px del lienzo alrededor del texto tapado: el trazo de drawbox va por dentro de la caja
+
+
+def sheet_marks(project: str | Path) -> list[dict]:
+    """Lo que la hoja de contacto dibuja encima (F28-485): la franja que ocupan los subtítulos y, en rojo y solo mientras
+    dura, cada texto del vídeo que un subtítulo tapa (con `SHEET_HIT_PAD` px de aire, para que el trazo no tape el
+    texto). Lo deja `build` en `caption-band.json`; sin él, nada. El rojo sale solo si la hoja coge un fotograma de
+    ese tramo (en un vídeo largo, uno cada ~3 s): la lista completa son los avisos de `build`."""
+    f = Path(project) / "caption-band.json"
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    marks = [{"bbox": d["band"], "color": SHEET_BAND_COLOR}] if d.get("band") else []
+    pad = SHEET_HIT_PAD
+    marks += [{"bbox": [max(0, h["bbox"][0] - pad), max(0, h["bbox"][1] - pad), h["bbox"][2] + pad, h["bbox"][3] + pad],
+               "color": SHEET_HIT_COLOR, "start": h["start"], "end": h["end"]} for h in d.get("hits", [])[:SHEET_MAX_HITS]]
+    return marks
 
 
 # ---------- export web (F28-483) ----------

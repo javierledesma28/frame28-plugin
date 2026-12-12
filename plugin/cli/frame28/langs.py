@@ -422,7 +422,7 @@ def render_langs(storyboard: str | Path, langs: list[str], output: str | Path, q
     from .env import ffmpeg, run, use_gpu_encoder
     from .media import probe, sheet, sheet_plan
     from .motion import resolve_storyboard
-    from .render import render as hf_render
+    from .render import render as hf_render, sheet_marks
     t_all = time.monotonic()
     if gpu is None:
         gpu = use_gpu_encoder()
@@ -528,7 +528,8 @@ def render_langs(storyboard: str | Path, langs: list[str], output: str | Path, q
         for lang in langs:
             mp4 = Path(results[lang]["output"])
             every, cols, rows = sheet_plan(probe(mp4, loudness=False)["duration"])
-            results[lang]["sheet"] = str(sheet(mp4, mp4.with_name(mp4.stem + "_sheet.png"), every, cols, rows))
+            proj = work / (f"langs-{lang}" if results[lang]["mode"] == "composite" else f"langs-full-{lang}")
+            results[lang]["sheet"] = str(sheet(mp4, mp4.with_name(mp4.stem + "_sheet.png"), every, cols, rows, marks=sheet_marks(proj) or sheet_marks(work / "langs-base")))
         times["sheets"] = round(time.monotonic() - t0, 1)
     times["total"] = round(time.monotonic() - t_all, 1)
     for r in results.values():

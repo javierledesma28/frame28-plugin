@@ -275,6 +275,38 @@ def esc(s: str) -> str:
     return html.escape(str(s), quote=True)
 
 
+# Ancho medio de un carácter, en em, para estimar la caja de un subtítulo en el aviso de texto debajo (F28-485). No
+# sirve para maquetar (eso lo mide el navegador: ver «No estimar anchos de texto en Python»); se queda algo por encima
+# de Inter y Segoe a 600 para que el aviso sobre y no falte.
+CAPTION_EM = 0.55
+CAPTION_EM_UPPER = 0.68
+
+
+def phrase_caption_box(text: str, W: int, H: int, bottom: int, size: int) -> list[int]:
+    """Caja aproximada de un subtítulo por frase en el lienzo (`.caps span`: centrado, padding 8/20, line-height 1.25,
+    ancho máximo W-80, borde de abajo a `bottom` px)."""
+    inner = W - 80 - 40
+    tw = len(str(text)) * size * CAPTION_EM
+    lines = max(1, math.ceil(tw / inner))
+    w = min(W - 80, (tw if lines == 1 else inner) + 40)
+    h = lines * size * 1.25 + 16
+    x0 = (W - w) / 2
+    return [round(x0), round(H - bottom - h), round(x0 + w), H - bottom]
+
+
+def page_caption_box(words: list[str], W: int, H: int, bottom: int, size: int, upper: bool = True, boxed: bool = False) -> list[int]:
+    """Caja aproximada de una página de subtítulos por palabras (`.pages .pg`: centrada, ancho máximo W-100,
+    line-height 1.08, 0,16 em a cada lado de cada palabra; con `backdrop` box, su padding)."""
+    em = CAPTION_EM_UPPER if upper else CAPTION_EM
+    inner = W - 100
+    tw = (sum(len(w) for w in words) * em + 0.32 * len(words)) * size
+    lines = max(1, math.ceil(tw / inner))
+    w = min(inner, (tw if lines == 1 else inner) + (0.84 * size if boxed else 0))
+    h = lines * size * 1.08 + (0.26 * size if boxed else 0)
+    x0 = (W - w) / 2
+    return [round(x0), round(H - bottom - h), round(x0 + w), H - bottom]
+
+
 class Builder:
     def __init__(self, sb: dict, project_dir: Path, layer_only: bool = False):
         self.sb = sb
@@ -309,6 +341,8 @@ class Builder:
         self.sb_dir: Path | None = None
         self.assets: set[str] = set()
         self.warnings: list[str] = []
+        self.caption_cues: list[dict] = []     # caja estimada de cada subtítulo, para el aviso de texto debajo (F28-485)
+        self.caption_room = 0                  # alto de tres líneas de subtítulo: la franja que se lee del vídeo
 
     # ---------- helpers ----------
     def corners(self) -> str:
@@ -971,6 +1005,10 @@ class Builder:
                     self.warnings.append("subtítulos: la franja de abajo es clara en el vídeo; se ponen sobre caja (caption_style.backdrop "
                                          "box/stroke/none para elegir otra cosa)")
             upper += f" bd-{backdrop}" if backdrop in ("box", "stroke") else ""
+            self.caption_room = round(size * 2.4)
+            self.caption_cues = [{"start": p["start"], "end": p["end"], "text": " ".join(w["text"] for w in p["words"]),
+                                  "bbox": page_caption_box([w["text"] for w in p["words"]], self.W, self.H, bottom, size,
+                                                           "upper" in upper, backdrop == "box")} for p in pgs]
             html_pages = []
             for k, p in enumerate(pgs):
                 ws = "".join(f'<span class="pw" id="pg{k}w{j}">{esc(w["text"])}</span>' for j, w in enumerate(p["words"]))
@@ -991,6 +1029,10 @@ class Builder:
         caps = sb.get("captions", [])
         self.caption_count = len(caps)
         if caps:
+            size = int(self.brand["caption_font_size"])
+            self.caption_room = round(3 * size * 1.25 + 16)
+            self.caption_cues = [{"start": c["start"], "end": c["end"], "text": c["text"],
+                                  "bbox": phrase_caption_box(c["text"], self.W, self.H, bottom, size)} for c in caps]
             spans = "".join(f'<span id="cap{k}">{esc(c["text"])}</span>' for k, c in enumerate(caps))
             self.html.append(f'<div id="caps" class="clip caps" data-start="0" data-duration="{self.dur}" data-track-index="8" '
                              f'style="z-index:9; inset:auto; left:0; right:0; bottom:{bottom}px; height:70px;">{spans}</div>')
@@ -1528,11 +1570,15 @@ def platform_warnings(sb: dict) -> list[str]:
 
 
 def build_project(storyboard_path: str | Path, out_dir: str | Path, copy_assets: bool = True, make_matte: bool = True,
-                  gpu: bool | None = None, sb: dict | None = None, layer_only: bool = False) -> dict:
+                  gpu: bool | None = None, sb: dict | None = None, layer_only: bool = False, text_check: bool = True,
+                  graphics: dict | None = None) -> dict:
     """Storyboard → proyecto HyperFrames. Si algo va detrás del hablante sin `matte` propio, calcula los tramos de máscara
     que falten (`make_matte=False` solo avisa) y los deja en la caché de la carpeta del storyboard (F28-340).
     `sb`: el storyboard ya cargado (las rutas siguen siendo relativas a `storyboard_path`); `layer_only`: capa de un
-    idioma sin vídeo ni voz y con fondo transparente (F28-482, `frame28 render --langs`)."""
+    idioma sin vídeo ni voz y con fondo transparente (F28-482, `frame28 render --langs`).
+    `text_check`: avisa si un subtítulo tapa texto del vídeo de origen (OCR de la franja de abajo, con caché; F28-485) y
+    deja en `caption-band.json` la franja y los choques, que la hoja de contacto del render dibuja. `graphics`: el
+    resultado de `frame28 graphics`, para avisar de overlays y subtítulos que pisan lo que ya trae el vídeo."""
     sb_path = Path(storyboard_path)
     if sb is None:
         sb = json.loads(sb_path.read_text(encoding="utf-8-sig"))
@@ -1555,6 +1601,11 @@ def build_project(storyboard_path: str | Path, out_dir: str | Path, copy_assets:
         plan_file.write_text(json.dumps(b.matte_plan, ensure_ascii=False, indent=2), encoding="utf-8")   # `check` repite el aviso de coste
     html_text = b.build()
     (out / "index.html").write_text(html_text, encoding="utf-8")
+    text = caption_text(b, sb, sb_path.parent, out, text_check)   # el OCR, en CPU: ahí gana (F28-116)
+    gcol = None
+    if graphics is not None:
+        from .graphics import collisions
+        gcol = collisions(sb, graphics, b.caption_cues)
     (out / "hyperframes.json").write_text(json.dumps({
         "$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
         "registry": "https://raw.githubusercontent.com/heygen-com/hyperframes/main/registry",
@@ -1591,4 +1642,27 @@ def build_project(storyboard_path: str | Path, out_dir: str | Path, copy_assets:
             dst = out / pub; dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(srcfile, dst); copied.append(pub)
     return {"project": str(out), "index": str(out / "index.html"), "overlays": len(sb.get("overlays", [])),
             "captions": getattr(b, "caption_count", len(sb.get("captions", []))), "canvas": [b.W, b.H],
-            "assets": copied, "warnings": b.warnings, **({"matte": b.matte_plan} if b.matte_plan else {})}
+            "assets": copied, "warnings": b.warnings, **({"matte": b.matte_plan} if b.matte_plan else {}),
+            **({"text_check": text} if text else {}), **({"graphics_collisions": gcol} if gcol is not None else {})}
+
+
+def caption_text(b: "Builder", sb: dict, sb_dir: Path, out: Path, enabled: bool = True) -> dict | None:
+    """Aviso de subtítulo sobre texto del vídeo (F28-485) y `caption-band.json` del proyecto: la franja que ocupan los
+    subtítulos y los choques, para la hoja de contacto del render. Sin subtítulos no deja el fichero."""
+    band_file = out / "caption-band.json"
+    band_file.unlink(missing_ok=True)
+    cues = b.caption_cues
+    if not cues:
+        return None
+    style = sb.get("caption_style") or {}
+    bottom = int(style.get("bottom", 200 if b.narrow else 56))
+    res = {"status": "off", "hits": []}
+    if enabled:
+        from .graphics import caption_text_check
+        res = caption_text_check(sb, sb_dir, cues, (b.W, b.H), bottom, b.caption_room)
+        b.warnings.extend(res.pop("warnings", []))
+    union = [min(c["bbox"][0] for c in cues), min(c["bbox"][1] for c in cues), max(c["bbox"][2] for c in cues), b.H - bottom]
+    band_file.write_text(json.dumps({"canvas": [b.W, b.H], "band": union,
+                                     "hits": [{k: h[k] for k in ("start", "end", "bbox", "caption")} for h in res["hits"]]},
+                                    ensure_ascii=False, indent=1), encoding="utf-8")
+    return res
