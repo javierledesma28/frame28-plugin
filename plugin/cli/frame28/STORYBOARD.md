@@ -44,6 +44,21 @@ Un storyboard es un JSON que describe **qué aparece, cuándo y dónde** sobre e
   en color de acento. `frame28 captions pages work/words.json` muestra el paginado antes de renderizar. Con `caption_style`
   el bloque `captions` se ignora.
 
+## Storyboard de partida (`storyboard scaffold`)
+
+Para un vídeo ya producido, en vez de escribir el JSON a mano:
+
+```bash
+frame28 storyboard scaffold --captions work/captions.json --brand mimarca --watermark "Frame28 Studio" --cierre \
+  --cierre-title "Leé el post completo" --cierre-subtitle "blog.ejemplo.com"
+```
+
+Deja `work/storyboard.json` con `source` (busca `clip.mp4` y `voice.wav` junto a `captions.json`; si no, `--video` y
+`--audio`), `canvas` y `fps` según el vídeo, `words` si hay `words.json`, `brand`, `watermark`, los subtítulos por frase de
+`captions.json` y, con `--cierre`, una `brand_card` `cierre` sobre negro de `--cierre-seconds` (4 por defecto) después del
+clip, con `duration` alargada. Sin título ni subtítulo, la tarjeta usa logo, tagline y endorsement de la marca. Construye
+tal cual; los overlays los pone el director. No pisa un storyboard que ya existe (puede estar afinado a mano) sin `--force`.
+
 ## Tipos de overlay
 
 Todos llevan `type`, `id` (único, sin espacios), `start`, `end` (segundos; el elemento existe solo en ese rango).

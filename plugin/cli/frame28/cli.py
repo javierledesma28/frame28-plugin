@@ -917,6 +917,43 @@ def sb_brandcheck(path, brief, memoria, lang, min_score, as_json):
         raise SystemExit(1)
 
 
+@storyboard.command("scaffold")
+@click.option("--captions", "captions_path", required=True, type=click.Path(exists=True, dir_okay=False), help="captions.json (frases) de `transcribe`")
+@click.option("-o", "--out", "out_path", default=None, type=click.Path(dir_okay=False), help="storyboard de salida (por defecto storyboard.json junto a captions.json)")
+@click.option("--video", default=None, type=click.Path(exists=True, dir_okay=False), help="vídeo (por defecto clip.mp4 junto a captions.json)")
+@click.option("--audio", default=None, type=click.Path(exists=True, dir_okay=False), help="voz (por defecto voice.wav junto a captions.json)")
+@click.option("--words", default=None, type=click.Path(exists=True, dir_okay=False), help="words.json para las anclas a la voz (por defecto el de al lado)")
+@click.option("--brand", default=None, help="nombre de marca o ruta a su .json")
+@click.option("--watermark", default=None, help="marca de agua en la raíz (texto, p. ej. 'Frame28 Studio')")
+@click.option("--cierre", "closing", is_flag=True, help="brand_card de cierre sobre negro después del vídeo")
+@click.option("--cierre-title", "closing_title", default=None, help="título de la tarjeta de cierre (sin él, logo, tagline y endorsement de la marca)")
+@click.option("--cierre-subtitle", "closing_subtitle", default=None, help="subtítulo de la tarjeta de cierre (por defecto, el tagline de la marca)")
+@click.option("--cierre-seconds", "closing_seconds", default=4.0, show_default=True, type=click.FloatRange(1, 15))
+@click.option("--lang", default="es", show_default=True, help="idioma de los subtítulos (meta.lang)")
+@click.option("--title", default=None, help="meta.title (por defecto, el nombre del vídeo)")
+@click.option("--canvas", default=None, help="lienzo 1920x1080, 1080x1920 o 1080x1080 (por defecto, según el vídeo)")
+@click.option("--force", is_flag=True, help="rehacer el storyboard aunque ya exista (se pierde lo afinado a mano)")
+@click.option("--json", "as_json", is_flag=True)
+def sb_scaffold(captions_path, out_path, video, audio, words, brand, watermark, closing, closing_title, closing_subtitle,
+                closing_seconds, lang, title, canvas, force, as_json):
+    """Storyboard de partida para un vídeo ya producido: subtítulos, marca, marca de agua y cierre de marca. Construye tal cual.
+
+    frame28 storyboard scaffold --captions work/captions.json --brand mimarca --watermark "Frame28 Studio" --cierre"""
+    from .clips import scaffold_video
+    size = None
+    if canvas:
+        try:
+            size = tuple(int(v) for v in canvas.lower().replace("×", "x").split("x"))
+            assert len(size) == 2 and min(size) > 0
+        except (ValueError, AssertionError):
+            raise click.BadParameter("ancho x alto, p. ej. 1920x1080", param_hint="--canvas")
+    r = scaffold_video(captions_path, out_path, video, audio, words, brand, watermark, closing, closing_title, closing_subtitle,
+                       closing_seconds, lang, title, size, force)
+    out(r, as_json or True)
+    if r["errors"]:
+        raise SystemExit(1)
+
+
 @storyboard.command("schema")
 def sb_schema():
     """Imprime la referencia del formato de storyboard (tipos de overlay y campos)."""

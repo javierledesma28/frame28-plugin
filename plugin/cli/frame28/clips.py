@@ -321,12 +321,7 @@ def scaffold(clip: dict, clip_dir: str | Path, canvas: tuple[int, int] = (1080, 
           "caption_style": {"preset": "pages", "words": "words.json", "max_words": 4, "bottom": int(0.18 * H)},
           "overlays": [{"type": "hook", "id": "hook", "start": 0.2, "end": min(3.2, dur - 1), "at": 0.3, "lines": hook["lines"], "bg": "accent"}]}
     if brand:
-        bp = Path(brand) if isinstance(brand, str) else None
-        if bp is not None and bp.suffix == ".json" and bp.exists():
-            import os
-            sb["brand"] = os.path.relpath(bp.resolve(), d.resolve()).replace("\\", "/")  # relativa al storyboard del short
-        else:
-            sb["brand"] = brand
+        sb["brand"] = _brand_ref(brand, d)
     if watermark is not None:
         sb["watermark"] = watermark
     warnings: list[str] = []
@@ -344,6 +339,101 @@ def scaffold(clip: dict, clip_dir: str | Path, canvas: tuple[int, int] = (1080, 
     p = d / name
     p.write_text(json.dumps(sb, indent=1, ensure_ascii=False), encoding="utf-8")
     return {"storyboard": str(p), "duration": dur, "hook": hook, "hook_index": hook_index, "warnings": warnings}
+
+
+def _brand_ref(brand: str | dict, sb_dir: Path) -> str | dict:
+    """La marca tal como va en el storyboard: un nombre o un objeto tal cual; un .json que existe, relativo al storyboard."""
+    bp = Path(brand) if isinstance(brand, str) else None
+    if bp is not None and bp.suffix == ".json" and bp.exists():
+        import os
+        return os.path.relpath(bp.resolve(), Path(sb_dir).resolve()).replace("\\", "/")
+    return brand
+
+
+CLOSING_SECONDS = 4.0
+VIDEO_FPS = (24, 25, 30, 50, 60)   # los que maneja el generador (matte.segment_step); otro, a 30
+
+
+def scaffold_video(captions_path: str | Path, out_path: str | Path | None = None, video: str | Path | None = None,
+                   audio: str | Path | None = None, words: str | Path | None = None, brand: str | None = None,
+                   watermark: str | None = None, closing: bool = False, closing_title: str | None = None,
+                   closing_subtitle: str | None = None, closing_seconds: float = CLOSING_SECONDS, lang: str = "es",
+                   title: str | None = None, canvas: tuple[int, int] | None = None, force: bool = False) -> dict:
+    """`frame28 storyboard scaffold`: storyboard de partida para un vídeo ya producido (F28-484), con los subtítulos por
+    frase de captions.json, la marca, la marca de agua y, con `closing`, la `brand_card` de cierre sobre negro después
+    del clip. Sin overlays: los pone el director. Vídeo, voz y palabras se buscan junto a captions.json (clip.mp4,
+    voice.wav, words.json) si no se indican. No pisa un storyboard que ya existe sin `force`: puede estar afinado a mano."""
+    from .build import load_brand_file, resolve_brand, validate
+    from .captions import default_canvas
+    from .media import probe
+    cap = Path(captions_path)
+    out = Path(out_path) if out_path else cap.with_name("storyboard.json")
+    if out.exists() and not force:
+        raise SystemExit(f"{out} ya existe y puede estar afinado a mano: elegí otro -o o pasá --force para rehacerlo")
+    d = out.parent
+    d.mkdir(parents=True, exist_ok=True)
+
+    def near(given, default: str) -> Path | None:
+        if given:
+            return Path(given)
+        c = cap.with_name(default)
+        return c if c.exists() else None
+
+    vid, aud, wds = near(video, "clip.mp4"), near(audio, "voice.wav"), near(words, "words.json")
+    if vid is None or not vid.exists():
+        raise SystemExit(f"falta el vídeo: no hay clip.mp4 junto a {cap.name}; indícalo con --video")
+    warnings: list[str] = []
+    info = probe(vid, loudness=False)
+    vi = info.get("video") or {}
+    src_dur = round(float(info["duration"]), 3)
+    fps = round(float(vi.get("fps") or 30))
+    W, H = canvas or default_canvas(int(vi.get("width") or 0), int(vi.get("height") or 0))
+
+    def rel(p: Path) -> str:
+        import os
+        return os.path.relpath(p.resolve(), d.resolve()).replace("\\", "/")
+
+    caps = [{"start": round(c["start"], 3), "end": round(c["end"], 3), "text": c["text"]} for c in load_captions(cap)]
+    late = [c for c in caps if c["end"] > src_dur + 0.05]
+    if late:
+        warnings.append(f"{len(late)} subtítulo(s) terminan después del vídeo ({src_dur} s), desde {late[0]['start']} s: "
+                        "¿captions.json es de otra versión del vídeo?")
+    source = {"video": rel(vid), **({"audio": rel(aud)} if aud and aud.exists() else {}), "duration": src_dur}
+    if "audio" not in source:
+        warnings.append("sin voice.wav ni --audio: el vídeo saldrá sin sonido (el clip de `prep` va sin audio)")
+    sb = {"version": 1, "meta": {"title": title or vid.stem, "lang": lang},
+          "canvas": {"width": int(W), "height": int(H), "fps": fps if fps in VIDEO_FPS else 30}, "source": source}
+    if brand:
+        sb["brand"] = _brand_ref(brand, d)
+        try:
+            meta = load_brand_file(resolve_brand(brand, d))
+        except SystemExit as e:
+            meta = None
+            warnings.append(f"marca: {str(e).splitlines()[0]}")
+    else:
+        meta = None
+        warnings.append("sin --brand: los overlays saldrán con la marca por defecto")
+    if watermark:
+        sb["watermark"] = watermark
+    if wds and wds.exists():
+        sb["words"] = rel(wds)
+    sb["captions"] = caps
+    sb["overlays"] = []
+    if closing:
+        total = round(src_dur + float(closing_seconds), 3)
+        card = {"type": "brand_card", "id": "cierre", "start": src_dur, "end": total, "bg": "black", "reveal": "rise"}
+        if closing_title:
+            card["title"] = closing_title
+        if closing_subtitle:
+            card["subtitle"] = closing_subtitle
+        sb["overlays"].append(card)
+        sb["duration"] = total
+        if meta is not None and not (closing_title or closing_subtitle or meta.get("tagline") or (meta.get("logo_files") or {})):
+            warnings.append("la tarjeta de cierre saldrá vacía: la marca no tiene logo ni tagline; ponle --cierre-title")
+    errors = validate(sb)
+    out.write_text(json.dumps(sb, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {"storyboard": str(out), "duration": sb.get("duration", src_dur), "captions": len(caps), "canvas": [int(W), int(H)],
+            "closing": closing, "errors": errors, "warnings": warnings}
 
 
 CTA_HEIGHT = 440  # alto que reserva el generador para la tarjeta del CTA (build.cta_box)

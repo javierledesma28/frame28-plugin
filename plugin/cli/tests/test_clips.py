@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import re
 
+import pytest
+
 from frame28 import clips
 from frame28.build import validate
 from conftest import words_from, write_json
@@ -323,3 +325,80 @@ def test_markers_find_results_without_a_keyword(tmp_path):
         assert any(re.search(p, t, re.I) for p in clips.MOMENTS["result"][lang]), t
     for t in ("This cuts down the time you spend.", "Hold the angle steady."):   # instrucciones, no resultados
         assert not any(re.search(p, t, re.I) for p in clips.MOMENTS["result"]["en"]), t
+
+
+# ---------- storyboard scaffold para un vídeo ya producido (F28-484) ----------
+def _produced(tmp_path, monkeypatch, size=(1920, 1080), dur=212.6, fps=29.97):
+    """Carpeta de trabajo del caso inventado clip-tutorial: captions.json, la marca y un clip.mp4 cuyo probe se simula."""
+    import shutil
+    from frame28 import media
+    from conftest import POC
+    w = tmp_path / "work"; (w / "brands").mkdir(parents=True)
+    shutil.copy(POC / "clip-tutorial" / "captions.json", w / "captions.json")
+    shutil.copy(POC / "clip-tutorial" / "brands" / "velas-ejemplo.json", w / "brands" / "velas-ejemplo.json")
+    (w / "clip.mp4").write_bytes(b"clip"); (w / "voice.wav").write_bytes(b"voz")
+    write_json(w / "words.json", [{"text": "Hi", "start": 0.2, "end": 0.4}])
+    monkeypatch.setattr(media, "probe", lambda v, loudness=True: {"duration": dur, "video": {"width": size[0], "height": size[1], "fps": fps}, "audio": None})
+    return w
+
+
+def test_scaffold_video_writes_captions_brand_watermark_and_closing_card_that_build(tmp_path, monkeypatch):
+    from frame28 import build
+    from frame28.captions import load_captions
+    w = _produced(tmp_path, monkeypatch)
+    r = clips.scaffold_video(w / "captions.json", brand="velas-ejemplo", watermark="Frame28 Studio", closing=True,
+                             closing_title="Shop the Pour Kit", lang="en")
+    sb = json.loads((w / "storyboard.json").read_text(encoding="utf-8"))
+    assert r["errors"] == [] and r["warnings"] == [] and r["captions"] == len(load_captions(w / "captions.json")) == 44
+    assert sb["source"] == {"video": "clip.mp4", "audio": "voice.wav", "duration": 212.6} and sb["words"] == "words.json"
+    assert sb["canvas"] == {"width": 1920, "height": 1080, "fps": 30} and sb["meta"]["lang"] == "en"
+    assert sb["brand"] == "velas-ejemplo" and sb["watermark"] == "Frame28 Studio"
+    card = sb["overlays"][0]
+    assert card["type"] == "brand_card" and (card["start"], card["end"]) == (212.6, 216.6) and sb["duration"] == 216.6
+    assert card["title"] == "Shop the Pour Kit" and "subtitle" not in card   # sin --cierre-subtitle, el tagline de la marca
+    res = build.build_project(w / "storyboard.json", w / "project", make_matte=False)   # construye tal cual
+    html = (w / "project" / "index.html").read_text(encoding="utf-8")
+    assert 'id="cierre"' in html and "Pour something cozy" in html and 'id="wm"' in html and res["canvas"] == [1920, 1080]
+
+
+def test_scaffold_video_does_not_overwrite_a_tuned_storyboard_without_force(tmp_path, monkeypatch):
+    w = _produced(tmp_path, monkeypatch)
+    write_json(w / "storyboard.json", {"afinado": True})
+    with pytest.raises(SystemExit, match="--force"):
+        clips.scaffold_video(w / "captions.json")
+    assert json.loads((w / "storyboard.json").read_text(encoding="utf-8")) == {"afinado": True}
+    clips.scaffold_video(w / "captions.json", force=True)
+    assert "captions" in json.loads((w / "storyboard.json").read_text(encoding="utf-8"))
+
+
+def test_scaffold_video_vertical_brand_by_path_and_its_warnings(tmp_path, monkeypatch):
+    w = _produced(tmp_path, monkeypatch, size=(1080, 1920), dur=100.0, fps=25)
+    (w / "voice.wav").unlink()
+    write_json(w / "brands" / "sin-logo.json", {"accent": "#C8553D"})
+    out = w / "sb" / "storyboard.json"
+    r = clips.scaffold_video(w / "captions.json", out, brand=str(w / "brands" / "sin-logo.json"), closing=True)
+    sb = json.loads(out.read_text(encoding="utf-8"))
+    assert sb["canvas"] == {"width": 1080, "height": 1920, "fps": 25} and sb["source"]["video"] == "../clip.mp4"
+    assert sb["brand"] == "../brands/sin-logo.json"                      # relativa al storyboard
+    text = " | ".join(r["warnings"])
+    assert "sin sonido" in text and "terminan después del vídeo" in text and "saldrá vacía" in text
+
+
+def test_scaffold_video_needs_the_video(tmp_path, monkeypatch):
+    w = _produced(tmp_path, monkeypatch)
+    (w / "clip.mp4").unlink()
+    with pytest.raises(SystemExit, match="--video"):
+        clips.scaffold_video(w / "captions.json")
+
+
+def test_cli_storyboard_scaffold(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    from frame28.cli import main
+    w = _produced(tmp_path, monkeypatch)
+    res = CliRunner().invoke(main, ["storyboard", "scaffold", "--captions", str(w / "captions.json"), "--brand", "velas-ejemplo",
+                                    "--cierre", "--cierre-seconds", "3", "--canvas", "1080x1080", "--json"])
+    assert res.exit_code == 0, res.output
+    sb = json.loads((w / "storyboard.json").read_text(encoding="utf-8"))
+    assert sb["canvas"]["width"] == 1080 == sb["canvas"]["height"] and sb["duration"] == 215.6
+    res = CliRunner().invoke(main, ["storyboard", "scaffold", "--captions", str(w / "captions.json"), "--canvas", "ancho", "--force"])
+    assert res.exit_code != 0 and "1920x1080" in res.output

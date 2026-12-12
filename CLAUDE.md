@@ -84,7 +84,8 @@ plugin/                           EL PLUGIN (solo esto se instala; el resto del 
     clips.py                      fábrica de shorts: tramos por momentos, ganchos con la frase real (o la frase más fuerte del tramo),
                                   cut, scaffold, batch (variantes de gancho en lote: storyboard + build + check + render por gancho),
                                   markers (frases de resultado → before_after + draw check + kinetic; promesas → kinetic;
-                                  cifras con unidad → chart counter, bar si se comparan, kinetic si son rango o lista)
+                                  cifras con unidad → chart counter, bar si se comparan, kinetic si son rango o lista);
+                                  `scaffold_video`: storyboard de partida de un vídeo ya producido (`storyboard scaffold`)
     log.py                        registro de tiempo por orden (.frame28/log.jsonl, FRAME28_LOG) y `frame28 report` (+ `report note`)
     cover.py                      portada/miniatura: composición estática + hyperframes snapshot; póster WebP para la web
                                   (`poster`: del clip limpio, en el primer tramo quieto con casi todo en pantalla)
@@ -164,6 +165,7 @@ frame28 speaker work/cut/clip.mp4 ; frame28 gestures work/cut/clip.mp4 --words w
 frame28 graphics work/clip.mp4 -o work/graphics.json --annotate work/graphics.png   # vídeos ya producidos
 frame28 matte --plan work/cut/storyboard.json       # qué tramos pide lo que va detrás y cuánto tardarán; los calcula `build`, con caché
 frame28 matte work/cut/clip.mp4 --start 4.3 --end 6.8 -o work/cut/alpha.webm       # a mano, solo para un `behind` con su `matte` propio
+frame28 storyboard scaffold --captions work/captions.json --brand mimarca --watermark "Frame28 Studio" --cierre   # vídeo ya producido: storyboard de partida
 frame28 build work/cut/storyboard.json -o work/cut/project [--graphics work/graphics.json] && frame28 check work/cut/project && frame28 render work/cut/project -o out/x.mp4
 frame28 cover out/x.mp4 --at 12.0 -o out/cover.png --title "Línea 1|Línea 2" --brand think28
 frame28 clips markers work/cut/captions.json --lang es --words work/cut/words.json --side right -o work/cut/markers.json   # overlays propuestos en frases de resultado y promesa
