@@ -193,3 +193,93 @@ def test_export_from_a_translated_storyboard_keeps_its_phrases_and_times(tmp_pat
     assert C.export(words, tmp_path / "w.srt")["source"] == "words"            # words.json sigue igual
     per_word = write_json(tmp_path / "short.json", {"version": 1, "overlays": [], "caption_style": {"preset": "pages", "words": "words.json"}})
     assert C.export(per_word, tmp_path / "s.srt")["words"] == 3                 # subtítulos por palabras: sigue caption_style.words
+
+
+# ---------- grafía de la transcripción (F28-481) ----------
+NEMESIIS = ["NemesIIS", "IIS", "ASP.NET", ".NET Framework", "ASP.NET Core", "machineKey", "CISA", "WAF", "ransomware",
+            "Windows Server 2012", "IA"]
+
+
+def _texts(ws):
+    return " ".join(w["text"] for w in ws)
+
+
+def test_fix_decimals_joins_the_split_decimal_and_nothing_else():
+    # Whisper dejaba «Es un 9 ,8 y ese 0 ,2»: la parte decimal en otra palabra
+    ws, ch = C.fix_decimals(words_from("Es un 9 ,8 y ese 0 ,2. Paso 1, 2, 3 de 10."))
+    assert _texts(ws) == "Es un 9,8 y ese 0,2. Paso 1, 2, 3 de 10."
+    nine = next(w for w in ws if w["text"] == "9,8")
+    assert (nine["start"], nine["end"]) == (0.7, 1.35)                         # del principio del 9 al final del ,8
+    assert [(c["from"], c["to"], c["why"]) for c in ch] == [("9 ,8", "9,8", "decimal"), ("0 ,2.", "0,2.", "decimal")]
+
+
+def test_glossary_restores_the_terms_of_the_nemesiis_case():
+    # lo que large-v3 escribió en el informe del 12-dic (F28-481), con su grafía del glosario
+    raw = words_from("Nemesis es una falla de ASP .NET sobre .NET Framework. Se lleva la machine key, y cisa avisó. "
+                     "Modelos de AI. Si tenés windows server 2012, rotá la machinekey.")
+    ws, ch = C.apply_glossary(raw, NEMESIIS)
+    assert _texts(ws) == ("NemesIIS es una falla de ASP.NET sobre .NET Framework. Se lleva la machineKey, y CISA avisó. "
+                          "Modelos de IA. Si tenés Windows Server 2012, rotá la machineKey.")
+    assert len(ws) == len(raw) - 2                                             # «ASP .NET» y «machine key» pasan a una palabra
+    key = next(w for w in ws if w["text"] == "machineKey,")
+    machine = next(w for w in raw if w["text"] == "machine")
+    assert key["start"] == machine["start"] and key["end"] == next(w for w in raw if w["text"] == "key,")["end"]
+    assert ("Nemesis", "NemesIIS") in [(c["from"], c["to"]) for c in ch]
+    assert all(c["why"] == "glosario" for c in ch) and len(ch) == 7            # «.NET Framework» ya estaba bien: no cuenta
+
+
+def test_glossary_keeps_per_word_times_when_the_term_has_the_same_words():
+    ws, _ = C.apply_glossary(words_from("windows server 2012"), ["Windows Server 2012"])
+    assert [w["text"] for w in ws] == ["Windows", "Server", "2012"]
+    assert [w["start"] for w in ws] == [w["start"] for w in words_from("windows server 2012")]
+
+
+def test_glossary_merged_word_keeps_the_lowest_probability():
+    raw = [{"text": "machine", "start": 1.0, "end": 1.3, "prob": 0.9}, {"text": "key", "start": 1.3, "end": 1.5, "prob": 0.4}]
+    ws, _ = C.apply_glossary(raw, ["machineKey"])
+    assert ws == [{"text": "machineKey", "start": 1.0, "end": 1.5, "prob": 0.4}]
+
+
+def test_glossary_does_not_join_across_punctuation_or_build_short_acronyms():
+    # «machine, key» son dos cosas; «I» + «IS» no arman IIS (las siglas cortas solo se corrigen palabra a palabra)
+    assert _texts(C.apply_glossary(words_from("la machine, key de"), ["machineKey"])[0]) == "la machine, key de"
+    assert _texts(C.apply_glossary(words_from("I IS"), ["IIS"])[0]) == "I IS"
+
+
+def test_glossary_sentence_case_for_lowercase_terms():
+    ws, ch = C.apply_glossary(words_from("Ransomware en todos. Usan RANSOMWARE."), ["ransomware"])
+    assert _texts(ws) == "Ransomware en todos. Usan Ransomware."
+    assert len(ch) == 1
+
+
+def test_glossary_fuzzy_only_for_distinctive_terms_and_never_a_plural():
+    terms = ["NemesIIS", "TikTok", "Shopify"]
+    ws, _ = C.apply_glossary(words_from("Nemesis y TikToks y Shopifi y nemesis."), terms)
+    # «Nemesis» se parece a NemesIIS (0,93); «TikToks» es un plural de TikTok; «Shopify» no es distintivo; «nemesis» en
+    # minúscula es una palabra corriente
+    assert _texts(ws) == "NemesIIS y TikToks y Shopifi y nemesis."
+
+
+def test_glossary_acronym_with_its_letters_swapped_only_when_it_is_a_term():
+    assert _texts(C.apply_glossary(words_from("modelos de AI y la IA"), ["IA"])[0]) == "modelos de IA y la IA"
+    assert _texts(C.apply_glossary(words_from("modelos de AI"), ["CISA"])[0]) == "modelos de AI"
+    assert _texts(C.apply_glossary(words_from("modelos de AI"), ["IA", "AI"])[0]) == "modelos de AI"    # las dos son términos
+
+
+def test_glossary_without_terms_returns_copies():
+    raw = words_from("hola mundo")
+    ws, ch = C.apply_glossary(raw, [])
+    assert ws == raw and ws[0] is not raw[0] and ch == []
+
+
+@pytest.mark.parametrize("term,expected", [("NemesIIS", True), ("machineKey", True), (".NET", True), ("Frame28", True),
+                                           ("IIS", True), ("Shopify", False), ("ransomware", False), ("2012", False),
+                                           ("Windows Server", False)])
+def test_distinctive(term, expected):
+    assert C.distinctive(term) is expected
+
+
+def test_term_key_ignores_case_accents_spaces_and_dots():
+    assert C.term_key("ASP .NET") == C.term_key("asp.net") == "aspnet"
+    assert C.term_key("Camión") == C.term_key("camion")
+    assert C.term_key("...") == ""

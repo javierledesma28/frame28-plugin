@@ -67,7 +67,9 @@ plugin/                           EL PLUGIN (solo esto se instala; el resto del 
                                   de vídeos de una página, topes 3 h / 2 GB, caché por fuente, modo y tramo, subtítulos,
                                   errores traducidos y un reintento con la nightly; lo que falte preguntar sale con código 3
     transcribe.py                 faster-whisper (`--device auto`: GPU NVIDIA si cuBLAS/cuDNN están, si no CPU; si la GPU falla
-                                  a mitad repite en CPU) → words.json, captions.json (por frase), words.srt (LF), transcript.json
+                                  a mitad repite en CPU) → words.json, captions.json (por frase), words.srt (LF), transcript.json;
+                                  vocabulario (brief.md, `--memoria`, `--term`, siglas y nombres del guion) como hotwords y grafía
+                                  fijada en la salida (`captions.apply_glossary`, decimales), con los cambios en glossary.json (F28-481)
     cut.py                        jump cuts: silencios (también dentro de palabras estiradas), muletillas, falsos arranques; apply remapea
     audio.py                      measure / clean (highpass, afftdn|rnnoise, loudnorm 2 pasadas) / compare
     matte.py                      RobustVideoMatting: alfa limpiado (`alpha_lut`) y VP9 por tubería, tramos con caché para lo que va
@@ -150,7 +152,7 @@ frame28 prep input.mp4 -o work             # clip 30 fps sin audio, voz limpia a
                                            # vídeo mudo + voz aparte: --audio toma.webm --offset 2 (descarta la cuenta regresiva;
                                            # la toma se corta o rellena a la duración del vídeo y avisa si cortó voz); si luego
                                            # cambia la imagen: prep anim-v2.mp4 --keep-voice (alias --solo-video) no toca la voz (F28-480)
-frame28 transcribe work/audio16k.wav -o work --lang es   # --device auto (GPU si `doctor` la da por lista, si no CPU); --script nombres.txt sesga nombres propios
+frame28 transcribe work/audio16k.wav -o work --lang es   # --device auto (GPU si `doctor` la da por lista, si no CPU); toma solo el brief.md de work/ (--no-brief lo evita); --script guion.txt suma sus siglas y nombres
 frame28 cut plan work/words.json --audio work/voice.wav -o work/cuts.json && frame28 cut apply work/clip.mp4 work/cuts.json --audio work/voice.wav --words work/words.json --captions work/captions.json -o work/cut
 frame28 reframe work/cut/clip.mp4 -o work/cut/vertical.mp4 --path work/cut/reframe.json [--mode blur]   # solo si el destino es vertical
 frame28 reframe-map work/cut/reframe.json --gestures work/cut/gestures.json -o work/cut/gestures-vertical.json   # pointers del apaisado al vertical
@@ -451,6 +453,14 @@ instalación sin `[probado]` no recibe las versiones probadas: el instalador la 
   que soporte purgue la caché (A-306, lo pide Javier); copia completa en `_private/historia-pre-a222.bundle`.
 - **Lo «entregado fuera del repo» por una sesión en la nube puede no llegar al PC** (pasó con el script de tags, el
   bundle y las notas): lo que el siguiente paso necesite tiene que poder reconstruirse desde el repo.
+- **El guion entero no va como `initial_prompt`** (F28-481, medido con el audio de 148 s del informe del 12-dic): con
+  medium se comió unos 20 s de voz (250 palabras de 325) y con large-v3 duplicó frases e inventó otras; el prompt solo
+  pesa en la primera ventana y luego arrastra el texto anterior. Lo que sirve son `hotwords`, que faster-whisper repite en
+  cada ventana: el glosario y los nombres del guion, hasta `transcribe.HOTWORDS_MAX` caracteres (comparten el prompt con
+  el texto anterior, de hasta 223 tokens). Con eso medium escribió bien NemesIIS, IIS, CISA, WAF, IA y Windows Server
+  2012; lo que el modelo sigue partiendo («ASP .NET», «machine key», «9 ,8», y en large-v3 «Nemesis» y «AI») lo arregla
+  `captions.apply_glossary`. large-v3 inventa palabras de duración 0 en un tramo difícil (127,3 s del caso), con
+  hotwords y sin ellas: medium no.
 - **Los segmentos de Whisper no son frases**: cortan cada ~4,5 s y, si la transcripción trae pocas comas, a mitad de
   frase. Con eso los subtítulos se parten mal, los tramos de `clips plan` empiezan a medias y la traducción trabaja
   sobre fragmentos. `transcribe` escribe ahora `captions.json` por frase completa (`captions.phrase_captions`, con

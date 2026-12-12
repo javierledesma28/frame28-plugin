@@ -191,13 +191,33 @@ def prep(video, out_dir, fps, width, denoise, lufs, gpu, audio, offset, keep_voi
 @click.option("--model", default="medium", show_default=True, help="tiny/base/small/medium/large-v3")
 @click.option("--device", default="auto", show_default=True, help="auto (GPU NVIDIA si está lista, si no CPU), cuda o cpu")
 @click.option("--compute", default="auto", show_default=True, help="auto: float16 en GPU, int8 en CPU")
-@click.option("--script", type=click.Path(exists=True), default=None, help="Guion en texto para sesgar nombres propios")
+@click.option("--script", type=click.Path(exists=True), default=None,
+              help="Guion en texto: sus siglas, nombres propios y términos van como hotwords y fijan la grafía")
+@click.option("--brief", type=click.Path(exists=True, dir_okay=False), default=None,
+              help="brief.md del montaje (por defecto, el de la carpeta de salida o las de arriba): marca, productos y glosario")
+@click.option("--no-brief", is_flag=True, help="No buscar el brief.md")
+@click.option("--memoria", type=click.Path(exists=True, dir_okay=False), default=None,
+              help="Memoria de marca en JSON (Context Pack v1): marca, catálogo y glosario del idioma")
+@click.option("--term", "extra_terms", multiple=True, help="Término con su grafía (repetible): --term NemesIIS --term machineKey")
 @click.option("--json", "as_json", is_flag=True)
-def transcribe(audio, out_dir, lang, model, device, compute, script, as_json):
-    """Transcribe con tiempos por palabra → words.json, captions.json, words.srt (LF), transcript.json (HyperFrames)."""
-    from .transcribe import transcribe as _tr
-    txt = Path(script).read_text(encoding="utf-8") if script else None
-    out(_tr(audio, out_dir, lang, model, device, compute, txt), as_json or True)
+def transcribe(audio, out_dir, lang, model, device, compute, script, brief, no_brief, memoria, extra_terms, as_json):
+    """Transcribe con tiempos por palabra → words.json, captions.json, words.srt (LF), transcript.json (HyperFrames).
+
+    El vocabulario del vídeo (términos sueltos, brief.md, Memoria y guion) va a Whisper como hotwords y fija la grafía de
+    esos términos en la salida, con los decimales partidos («9 ,8» → «9,8»); los cambios quedan en glossary.json."""
+    from .brandcheck import find_brief
+    from .transcribe import brief_terms, memoria_terms, transcribe as _tr
+    txt = Path(script).read_text(encoding="utf-8-sig") if script else None
+    terms, sources = [t for t in extra_terms if t.strip()], ["--term"] if extra_terms else []
+    found = Path(brief) if brief else None if no_brief else (find_brief(Path(out_dir) / "words.json")
+                                                             or find_brief(Path(audio)))
+    if found:
+        terms += brief_terms(found.read_text(encoding="utf-8-sig"), lang)
+        sources.append(str(found))
+    if memoria:
+        terms += memoria_terms(json.loads(Path(memoria).read_text(encoding="utf-8-sig")), lang)
+        sources.append(str(memoria))
+    out(_tr(audio, out_dir, lang, model, device, compute, txt, terms=terms, sources=sources), as_json or True)
 
 
 @main.command()

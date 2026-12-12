@@ -7,6 +7,9 @@ puntuación o en pausas largas. `pages()` es lo que usa `frame28 build` para los
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 
 END_PUNCT = ".!?…"
@@ -114,6 +117,121 @@ def load_captions(path: str | Path) -> list[dict]:
         nc.update({"text": t, "start": s, "end": e})
         out.append(nc)
     return out
+
+
+# --- Grafía de la transcripción (F28-481) -------------------------------------------------------------------------
+# Whisper escribe los términos de la marca a su manera: «machine key» por machineKey, «ASP .NET», «Nemesis» por NemesIIS,
+# «AI» por IA y los decimales partidos («9 ,8»). `transcribe` le pasa el vocabulario como hotwords y después deja cada
+# término con la grafía del glosario con estas dos pasadas, que devuelven también la lista de cambios.
+
+_LEAD = "¿¡(\"«'“‘["
+_TRAIL = ".,;:!?…)\"»'”’]"
+_DECIMAL_HEAD = re.compile(r"[¿¡(\"«']*\d+")
+_DECIMAL_TAIL = re.compile(r"[,.]\d+[.,;:!?…)\"»']*")
+_ACRONYM = re.compile(r"[A-Z]{2,5}")
+FUZZY_RATIO = 0.85      # «nemesis» frente a «nemesiis» da 0,93; «machines» frente a «machinekey», 0,78
+
+
+def _split_punct(t: str) -> tuple[str, str, str]:
+    """(signos delante, palabra, signos detrás). El punto delante de «.NET» es de la palabra, no un signo."""
+    core = t.lstrip(_LEAD)
+    lead = t[:len(t) - len(core)]
+    body = core.rstrip(_TRAIL)
+    return lead, body, core[len(body):]
+
+
+def term_key(s: str) -> str:
+    """Clave para comparar términos: sin mayúsculas, acentos, espacios ni signos («ASP .NET» = «asp.net» = «aspnet»)."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", s or "") if not unicodedata.combining(c)).lower()
+    return re.sub(r"[\W_]+", "", s)
+
+
+def distinctive(term: str) -> bool:
+    """Un término que no es una palabra corriente: mayúscula por dentro (NemesIIS, machineKey, .NET) o letras y cifras
+    juntas (Frame28). Solo estos se corrigen por parecido; los demás, solo si coinciden letra a letra."""
+    t = term.strip()
+    return " " not in t and bool(re.search(r"[A-Z]", t[1:]) or (re.search(r"\d", t) and re.search(r"[^\W\d_]", t)))
+
+
+def fix_decimals(words: list[dict]) -> tuple[list[dict], list[dict]]:
+    """«9» + «,8» → «9,8»: Whisper separa la parte decimal en otra palabra (y el subtítulo sale «9 ,8»)."""
+    out: list[dict] = []
+    changes: list[dict] = []
+    for w in words:
+        prev = out[-1] if out else None
+        if prev and _DECIMAL_TAIL.fullmatch(w["text"]) and _DECIMAL_HEAD.fullmatch(prev["text"]):
+            old = f"{prev['text']} {w['text']}"
+            prev["text"] += w["text"]
+            prev["end"] = w["end"]
+            if "prob" in prev and "prob" in w:
+                prev["prob"] = min(prev["prob"], w["prob"])
+            changes.append({"start": prev["start"], "from": old, "to": prev["text"], "why": "decimal"})
+            continue
+        out.append(dict(w))
+    return out, changes
+
+
+def apply_glossary(words: list[dict], terms: list[str]) -> tuple[list[dict], list[dict]]:
+    """Cada término del vocabulario con su grafía, sin distinguir mayúsculas, acentos, espacios ni puntos: «machine key»
+    → machineKey (dos palabras pasan a una, con los tiempos de las dos), «asp .net» → ASP.NET, «cisa» → CISA. Además,
+    para los términos distintivos, un parecido fuerte («Nemesis» → NemesIIS; nunca un plural ni una palabra que empieza
+    igual, como «TikToks») y, para las siglas, las mismas letras en otro orden («AI» → IA). Devuelve (palabras, cambios)."""
+    by_key: dict[str, str] = {}
+    for t in terms:
+        t = t.strip()
+        if term_key(t):
+            by_key.setdefault(term_key(t), t)
+    if not by_key or not words:
+        return [dict(w) for w in words], []
+    longest = max(len(t.split()) for t in by_key.values())
+    acronyms = {"".join(sorted(t)): t for t in by_key.values() if _ACRONYM.fullmatch(t)}
+    fuzzy = [(k, t) for k, t in by_key.items() if distinctive(t) and len(k) >= 5]
+    toks = [_split_punct(w["text"]) for w in words]
+    out: list[dict] = []
+    changes: list[dict] = []
+    i = 0
+    while i < len(words):
+        found: tuple[int, str] | None = None
+        for n in range(min(longest + 2, 8, len(words) - i), 0, -1):
+            span = toks[i:i + n]
+            if n > 1 and (any(s[2] for s in span[:-1]) or any(s[0] for s in span[1:])):
+                continue                                    # una coma o un paréntesis en medio: no es un término
+            k = "".join(term_key(s[1]) for s in span)
+            if k in by_key and (n == 1 or len(k) >= 5):     # las siglas cortas no se arman con palabras sueltas
+                found = (n, by_key[k])
+                break
+        if found is None:
+            core = toks[i][1]
+            k = term_key(core)
+            if _ACRONYM.fullmatch(core) and k not in by_key and "".join(sorted(core)) in acronyms:
+                found = (1, acronyms["".join(sorted(core))])
+            elif fuzzy and len(k) >= 5 and k not in by_key and core[:1].isupper():
+                best = max(((SequenceMatcher(None, k, fk).ratio(), t) for fk, t in fuzzy
+                            if fk[0] == k[0] and not (fk.startswith(k) or k.startswith(fk))), default=None)
+                if best and best[0] >= FUZZY_RATIO:
+                    found = (1, best[1])
+        if found is None:
+            out.append(dict(words[i]))
+            i += 1
+            continue
+        n, term = found
+        span_w, span_t = words[i:i + n], toks[i:i + n]
+        parts = term.split()
+        if term == term.lower() and span_t[0][1][:1].isupper():
+            parts[0] = parts[0][:1].upper() + parts[0][1:]          # principio de frase: «Ransomware es…»
+        if len(parts) == n:
+            new = [{**w, "text": s[0] + p + s[2]} for w, s, p in zip(span_w, span_t, parts)]
+        else:
+            new = [{**span_w[0], "text": span_t[0][0] + " ".join(parts) + span_t[-1][2], "end": span_w[-1]["end"]}]
+            probs = [w["prob"] for w in span_w if "prob" in w]
+            if probs:
+                new[0]["prob"] = min(probs)
+        old, now = " ".join(w["text"] for w in span_w), " ".join(w["text"] for w in new)
+        if old != now:
+            changes.append({"start": span_w[0]["start"], "from": old, "to": now, "why": "glosario"})
+        out.extend(new)
+        i += n
+    return out, changes
 
 
 def pages(words: list[dict], max_words: int = 4, max_gap: float = 0.6, hold: float = 0.8, max_chars: int = 22) -> list[dict]:
