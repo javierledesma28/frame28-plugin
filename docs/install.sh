@@ -19,10 +19,10 @@ main() {
 set -u
 
 # ---------- ajustes ----------
-REPO="https://github.com/javierledesma28/frame28"
+REPO="https://github.com/javierledesma28/frame28-plugin"
 MOTOR_GIT="git+$REPO@release#subdirectory=plugin/cli"   # la rama release: la última release publicada, no main (F28-91)
-GPU_EXCLUDES="https://raw.githubusercontent.com/javierledesma28/frame28/release/plugin/cli/excluir-gpu.txt"
-MARKET="javierledesma28/frame28"
+GPU_EXCLUDES="https://raw.githubusercontent.com/javierledesma28/frame28-plugin/release/plugin/cli/excluir-gpu.txt"
+MARKET="javierledesma28/frame28-plugin"
 GUIDE="https://frame28.t28.io/presentacion/"
 LOG="$HOME/frame28-install.log"
 YES=0

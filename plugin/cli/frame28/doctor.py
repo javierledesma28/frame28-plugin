@@ -53,10 +53,10 @@ def cdn_reachable(url: str = GSAP_CDN, timeout: float = 5.0) -> bool:
         return False
 
 
-RELEASES_API = "https://api.github.com/repos/javierledesma28/frame28/releases/latest"
+RELEASES_API = "https://api.github.com/repos/javierledesma28/frame28-plugin/releases/latest"
 PLUGIN_UPGRADE = ("claude plugin marketplace update think28 && claude plugin update frame28@think28  "
                   "(y abrir una sesión nueva de Claude Code)")
-PLUGIN_INSTALL = "claude plugin marketplace add javierledesma28/frame28 && claude plugin install frame28@think28"
+PLUGIN_INSTALL = "claude plugin marketplace add javierledesma28/frame28-plugin && claude plugin install frame28@think28"
 RELEASE_TTL = 12 * 3600       # una respuesta de GitHub vale 12 h: sin token, GitHub da 60 consultas por hora
 RELEASE_FAIL_TTL = 3600       # sin red: no volver a esperar el timeout en cada doctor durante una hora
 

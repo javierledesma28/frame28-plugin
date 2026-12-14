@@ -16,7 +16,7 @@ detrás del hablante, callouts donde señala, pizarras, gráficas, subtítulos, 
 a la acción y tarjeta de marca. Y a partir de un vídeo largo: shorts verticales, portada y versión en otro idioma. Todo
 generado por código y en local; la GPU NVIDIA acelera lo que puede y sin ella todo va por CPU.
 
-Este repo es público y MIT (`https://github.com/javierledesma28/frame28`) y tiene dos piezas:
+Este repo es público y MIT (`https://github.com/javierledesma28/frame28-plugin`) y tiene dos piezas:
 - **Plugin de Claude Code** (`plugin/`): diez skills. `frame28` es la entrada cuando el usuario nombra Frame28;
   `frame28-memoria` crea o corrige la Memoria de marca y consulta las campañas; `frame28-director` orquesta el montaje;
   `frame28-transcribe`, `frame28-cutout`, `frame28-storyboard`, `frame28-broll`, `frame28-shorts`, `frame28-i18n`,
@@ -225,12 +225,12 @@ roadmap»). Cada release los sube todos: `claude plugin update` solo actúa si c
 5. Notas con el formato de `gh release view v0.6.0` (entradilla, «Qué cambia al actualizar», «Novedades»,
    «Mantenimiento»), para el usuario y en tú; pasar los términos de `_private/confidencial.txt` por el fichero de notas
    antes de publicarlo. `gh auth switch --user javierledesma28`, `gh release create vX.Y.Z --repo
-   javierledesma28/frame28 --title "Frame28 vX.Y.Z" --notes-file <notas> --verify-tag` y volver a dejar activa la cuenta
+   javierledesma28/frame28-plugin --title "Frame28 vX.Y.Z" --notes-file <notas> --verify-tag` y volver a dejar activa la cuenta
    corporativa (`gh auth switch --user javierledesmasmc`): con ella, `gh release` y `gh api` dan 403.
 6. Comprobar en limpio lo que recibe un usuario. Motor: `UV_TOOL_DIR` y `UV_TOOL_BIN_DIR` en una carpeta temporal y
-   `uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28@release#subdirectory=plugin/cli"`
+   `uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28-plugin@release#subdirectory=plugin/cli"`
    → `frame28 --version` y `doctor`. Plugin: `CLAUDE_CONFIG_DIR` en una ruta **corta** (`C:/Users/ledes/AppData/Local/Temp/f28vN/cfg`)
-   y `claude plugin marketplace add javierledesma28/frame28` + `install`; con una ruta larga (el scratchpad) el clon
+   y `claude plugin marketplace add javierledesma28/frame28-plugin` + `install`; con una ruta larga (el scratchpad) el clon
    falla con «Filename too long».
 7. Republicar el artefacto del roadmap y anotar en la tarea del backlog. `doctor` puede seguir anunciando la release
    anterior hasta 12 h: guarda la consulta a GitHub en `~/.cache/frame28/release.json` (1 h si falla), para no esperar el
@@ -245,7 +245,7 @@ instalación sin `[probado]` no recibe las versiones probadas: el instalador la 
 
 ## Convenciones del repo
 
-- Remoto: `git@github-jl28:javierledesma28/frame28.git` (`ssh -T git@github-jl28` → «Hi javierledesma28!»).
+- Remoto: `git@github-jl28:javierledesma28/frame28-plugin.git` (`ssh -T git@github-jl28` → «Hi javierledesma28!»).
 - `.gitattributes` fija LF; el `words.srt` que importa HyperFrames **solo funciona con LF**.
 - `docs/install.ps1` **solo ASCII**: Windows PowerShell 5.1 lee la web en Latin-1.
 - Descripciones YAML de las skills entre comillas simples (los `:` rompen el frontmatter y la skill no se dispara).

@@ -23,7 +23,7 @@
   <a href="https://t28.io">t28.io</a>
 </p>
 
-<p align="center"><sub>A Think28 product · <a href="https://t28.io">t28.io</a> · v0.7.1 · MIT</sub></p>
+<p align="center"><sub>A Think28 product · <a href="https://t28.io">t28.io</a> · v0.7.2 · MIT</sub></p>
 
 ---
 
@@ -114,11 +114,11 @@ Necesitas [uv](https://docs.astral.sh/uv/) (trae Python 3.12), Node.js 22+, ffmp
 
 ```bash
 # El plugin (skills para Claude Code)
-claude plugin marketplace add javierledesma28/frame28
+claude plugin marketplace add javierledesma28/frame28-plugin
 claude plugin install frame28@think28
 
 # El CLI, con las versiones exactas de las librerías con las que pasaron las pruebas ([probado])
-uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28@release#subdirectory=plugin/cli"
+uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28-plugin@release#subdirectory=plugin/cli"
 frame28 doctor
 ```
 
@@ -161,7 +161,7 @@ de que existieran esas versiones no las recibe con `upgrade` (uv conserva cómo 
 fila «librerías (versiones probadas)» y se arregla repitiendo una vez el instalador o la orden de instalación de arriba.
 
 **Comprueba** que todo está al día: `frame28 --version` debe decir la versión de la
-[última release](https://github.com/javierledesma28/frame28/releases/latest) y `frame28 doctor` debe acabar en «Todo listo» (si dice que falta la cuenta de Frame28, su fila trae la orden para entrar).
+[última release](https://github.com/javierledesma28/frame28-plugin/releases/latest) y `frame28 doctor` debe acabar en «Todo listo» (si dice que falta la cuenta de Frame28, su fila trae la orden para entrar).
 
 ¿Lo tienes instalado desde un clon con `--editable`? `git pull`; si cambió `pyproject.toml` o la versión,
 `uv tool install --editable "./plugin/cli[probado]" --python 3.12 --reinstall`; si cambiaron las skills con la misma versión,
@@ -210,7 +210,7 @@ demo que enseñe todas las técnicas, hay un [guion de 60 segundos con lo que de
 
 ## Estado y roadmap
 
-v0.7.1 pone a punto la instalación: funciona desde la app de escritorio, sin terminal; el extra de GPU solo se instala
+v0.7.2 solo cambia la dirección del repositorio, que ahora es `javierledesma28/frame28-plugin`; las instalaciones anteriores se siguen actualizando. La anterior puso a punto la instalación: funciona desde la app de escritorio, sin terminal; el extra de GPU solo se instala
 si dices que sí, con las versiones exactas con las que se probó; y `frame28 doctor` ya no dice «Todo listo» si te falta
 entrar con tu cuenta. Desde la v0.7 el montaje se ancla a la voz: un texto entra cuando se dice una palabra (`"at": "word:…"`) y la frase detrás del
 hablante aparece palabra a palabra, a su ritmo; y `frame28 fetch` trae el vídeo desde su enlace, con la pregunta de

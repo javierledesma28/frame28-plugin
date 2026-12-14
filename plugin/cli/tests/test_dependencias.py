@@ -149,7 +149,7 @@ def test_install_spec_lleva_las_versiones_probadas():
     assert env.GIT_SPEC.startswith(f"git+{env.GIT_REPO}") and env.GIT_SPEC.endswith("#subdirectory=plugin/cli")
     ref = env.RELEASE_REF or "main"
     assert (f"@{env.RELEASE_REF}#" in env.GIT_SPEC) == bool(env.RELEASE_REF)
-    assert f"/frame28/{ref}/plugin/cli/" in env.GPU_EXCLUDES_URL  # el fichero de exclusiones de la misma rama
+    assert f"/frame28-plugin/{ref}/plugin/cli/" in env.GPU_EXCLUDES_URL  # el fichero de exclusiones de la misma rama
     assert env.installer_cmd().endswith(("install.ps1 | iex", "install.sh | bash"))
 
 

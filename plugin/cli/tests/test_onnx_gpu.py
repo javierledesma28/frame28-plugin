@@ -68,7 +68,7 @@ def test_gpu_install_cmd_always_excludes_cpu_onnxruntime():
     # con las versiones exactas de las pruebas también en el extra gpu (F28-91)
     assert '--editable "C:/repo/plugin/cli[gpu,probado]"' in ed and '--excludes "C:/repo/plugin/cli/excluir-gpu.txt"' in ed
     git = env.gpu_install_cmd()
-    assert f'"frame28[gpu,probado] @ {env.GIT_SPEC}"' in git and env.GIT_SPEC.startswith("git+https://github.com/javierledesma28/frame28")
+    assert f'"frame28[gpu,probado] @ {env.GIT_SPEC}"' in git and env.GIT_SPEC.startswith("git+https://github.com/javierledesma28/frame28-plugin")
     assert "--excludes " + env.GPU_EXCLUDES_URL in git
     assert all("--reinstall" in c and "--python 3.12" in c for c in (ed, git))
 

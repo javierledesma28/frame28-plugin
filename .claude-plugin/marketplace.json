@@ -10,12 +10,12 @@
       "name": "frame28",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/javierledesma28/frame28.git",
+        "url": "https://github.com/javierledesma28/frame28-plugin.git",
         "path": "plugin",
         "ref": "release"
       },
       "description": "Frame28: de un clip hablando a cámara a un video con overlays sincronizados con la voz.",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "category": "media",
       "tags": [
         "video",

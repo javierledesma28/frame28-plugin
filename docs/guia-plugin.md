@@ -56,7 +56,7 @@ update-shell` lo añade), o que una skill no se dispare (afinar su `description`
 
 ## 3. Publicar ✅ (2026-09-29): push, etiqueta `v0.1.0` y release en GitHub
 
-Hecho: repo privado `javierledesma28/frame28`, rama `main`, commit inicial (80 ficheros, 5,9 MB). Lo que hubo
+Hecho: repo privado `javierledesma28/frame28-plugin`, rama `main`, commit inicial (80 ficheros, 5,9 MB). Lo que hubo
 que arreglar antes de subir:
 
 - **Medios y salidas fuera del repo**: el primer `git add` sumaba 77 MB por una secuencia PNG de la PoC.
@@ -67,7 +67,7 @@ que arreglar antes de subir:
   público y cualquiera instala sin credenciales.
 
 
-1. Repo: `javierledesma28/frame28` en GitHub (público para que cualquiera lo instale; privado funciona con
+1. Repo: `javierledesma28/frame28-plugin` en GitHub (público para que cualquiera lo instale; privado funciona con
    credenciales git del que instala).
 2. Primer commit y push (el `.gitignore` ya excluye medios y salidas).
 3. Etiquetar versiones: `git tag -a v0.1.0 -m ... && git push origin v0.1.0`. La versión vive en cuatro sitios y los
@@ -78,21 +78,21 @@ que arreglar antes de subir:
    Tras el tag, `git push origin vX.Y.Z^{}:refs/heads/release`: la rama `release` es la que siguen los clientes
    (F28-91), y sin adelantarla se quedan en la release anterior.
 4. Opcional: publicar el CLI en PyPI (`uv build && uv publish`) para que `uv tool install frame28` funcione sin
-   git. Mientras tanto: `uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28@release#subdirectory=plugin/cli"`.
+   git. Mientras tanto: `uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28-plugin@release#subdirectory=plugin/cli"`.
 
 ## 4. Consumir ✅ probado (2026-09-29)
 
 Probado como lo haría otra persona, sin tocar la instalación local: `uvx --from
-"git+https://github.com/javierledesma28/frame28@v0.1.0#subdirectory=plugin/cli" frame28 --version` construye el
+"git+https://github.com/javierledesma28/frame28-plugin@v0.1.0#subdirectory=plugin/cli" frame28 --version` construye el
 paquete desde la etiqueta e imprime la versión en 24 s. Entonces el repo era privado y hacían falta credenciales git
 en la máquina; hoy es público. `uv tool update-shell` dejó `~/.local/bin` en el PATH
 del usuario, así que `frame28` funciona en cualquier terminal nueva.
 
 
 ```bash
-claude plugin marketplace add javierledesma28/frame28
+claude plugin marketplace add javierledesma28/frame28-plugin
 claude plugin install frame28@think28
-uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28@release#subdirectory=plugin/cli"
+uv tool install --python 3.12 "frame28[probado] @ git+https://github.com/javierledesma28/frame28-plugin@release#subdirectory=plugin/cli"
 frame28 doctor
 ```
 Para alguien no técnico esto son demasiados pasos, así que existe el **instalador de una línea** (hecho el

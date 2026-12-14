@@ -17,10 +17,10 @@
 & {  # todo en un bloque: con irm | iex, un exit cerraria la ventana de PowerShell del usuario y su mensaje (F28-101)
 try {
 $ErrorActionPreference = "Continue"
-$Repo = "https://github.com/javierledesma28/frame28"
+$Repo = "https://github.com/javierledesma28/frame28-plugin"
 $MotorGit = "git+$Repo@release#subdirectory=plugin/cli"   # la rama release: la ultima release publicada, no main (F28-91)
-$GpuExcludes = "https://raw.githubusercontent.com/javierledesma28/frame28/release/plugin/cli/excluir-gpu.txt"
-$Marketplace = "javierledesma28/frame28"
+$GpuExcludes = "https://raw.githubusercontent.com/javierledesma28/frame28-plugin/release/plugin/cli/excluir-gpu.txt"
+$Marketplace = "javierledesma28/frame28-plugin"
 $Guide = "https://frame28.t28.io/presentacion/"
 $Log = Join-Path $env:USERPROFILE "frame28-install.log"
 $Yes = ($env:FRAME28_YES -eq "1")

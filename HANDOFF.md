@@ -31,7 +31,7 @@ que haya que hacer está en el backlog, y lo de frame28.app (landing, panel, MCP
   subirlas.
 - **Abierto:** los commits viejos siguen accesibles por su SHA en la API de GitHub hasta que soporte purgue la caché
   (A-306, lo pide Javier). Cuando conteste, comprobar que el SHA de la historia vieja que usa el gancho pre-push da 404
-  con `gh api repos/javierledesma28/frame28/commits/<sha>`.
+  con `gh api repos/javierledesma28/frame28-plugin/commits/<sha>`.
 
 ## Lo que espera a Javier
 
