@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Think28" }, { name = "Javier Ledesma" }]
-urls = { Homepage = "https://frame28.t28.io", Repository = "https://github.com/javierledesma28/frame28" }
+urls = { Homepage = "https://frame28.t28.io", Repository = "https://github.com/javierledesma28/frame28-plugin" }
 # Rangos con techo en la siguiente versión mayor (F28-91): una mayor nueva de una librería (PyAV 19 rompió faster-whisper)
 # no entra sin probarla. Las versiones exactas que reciben los clientes van en el extra `probado`.
 dependencies = [

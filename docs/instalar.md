@@ -49,17 +49,17 @@ Bash; en PowerShell puede no estar). Ahí la persona no tiene terminal propia, a
    - Linux (Debian/Ubuntu): `sudo apt-get install -y ffmpeg git`, Node desde nodesource, uv desde `https://astral.sh/uv/install.sh`.
 3. **Claude Code** en terminal, si `claude` no existe y no estás en la app de escritorio (allí usa su `claude.exe`): `curl -fsSL https://claude.ai/install.sh | bash` (macOS/Linux)
    o `irm https://claude.ai/install.ps1 | iex` (Windows). La persona tendrá que iniciar sesión después con `claude`.
-4. **Motor de Frame28**: `uv tool install --python 3.12 --force "frame28[probado] @ git+https://github.com/javierledesma28/frame28@release#subdirectory=plugin/cli"`
+4. **Motor de Frame28**: `uv tool install --python 3.12 --force "frame28[probado] @ git+https://github.com/javierledesma28/frame28-plugin@release#subdirectory=plugin/cli"`
    (`[probado]` trae las versiones exactas de las librerías con las que pasaron las pruebas; no lo quites) y después
    `uv tool update-shell`. Comprueba `frame28 --version`.
    **Con una tarjeta NVIDIA** (Windows o Linux: `nvidia-smi -L` responde), ofrece la aceleración por GPU, que transcribe
    unas 4 veces más rápido. **Pregúntaselo en el chat antes** y espera su respuesta: son unos **3,3 GB** más y sin ella
    todo funciona igual, por CPU. Sin un sí suyo, no la instales. Si lanzas el instalador de un solo paso, `FRAME28_YES=1`
    no la instala; solo con el sí de la persona añade `FRAME28_GPU=1`. Si acepta, instala en su lugar
-   `uv tool install "frame28[gpu,probado] @ git+https://github.com/javierledesma28/frame28@release#subdirectory=plugin/cli" --python 3.12 --excludes https://raw.githubusercontent.com/javierledesma28/frame28/release/plugin/cli/excluir-gpu.txt --reinstall`
+   `uv tool install "frame28[gpu,probado] @ git+https://github.com/javierledesma28/frame28-plugin@release#subdirectory=plugin/cli" --python 3.12 --excludes https://raw.githubusercontent.com/javierledesma28/frame28-plugin/release/plugin/cli/excluir-gpu.txt --reinstall`
    (la misma que propone `frame28 doctor` en su fila «gpu»; el `--excludes` no se quita: evita que queden dos onnxruntime que se pisan) y lánzalo en segundo plano: tarda varios
    minutos.
-5. **Plugin**: `claude plugin marketplace add javierledesma28/frame28` y `claude plugin install frame28@think28 --scope user`.
+5. **Plugin**: `claude plugin marketplace add javierledesma28/frame28-plugin` y `claude plugin install frame28@think28 --scope user`.
    Si falla por no haber iniciado sesión, indícale que lo haga y repite.
 6. **Comprobación**: `frame28 doctor`. Explica cada línea. El aspa en «modelo RVM» es normal (se descarga la
    primera vez que hace falta); la de «gpu» también si el equipo no tiene NVIDIA o la persona no quiso la aceleración.
@@ -92,7 +92,7 @@ Puedes lanzarlo tú desde su terminal con su permiso; en Mac, Homebrew seguirá 
 Si Frame28 ya está instalado y la persona quiere la versión nueva, no hace falta repetir la instalación:
 
 1. **CLI**: `uv tool upgrade frame28` (lo reinstala desde GitHub en unos 15 segundos, aunque el número de versión no haya
-   cambiado). Comprueba `frame28 --version` contra https://github.com/javierledesma28/frame28/releases/latest. Si
+   cambiado). Comprueba `frame28 --version` contra https://github.com/javierledesma28/frame28-plugin/releases/latest. Si
    `frame28 doctor` marca la fila «librerías (versiones probadas)», la instalación es anterior a esas versiones y `upgrade`
    no se las da: repite una vez la orden del paso 4.
 2. **Plugin**: `claude plugin marketplace update think28` y después `claude plugin update frame28@think28`. Solo actúa si el

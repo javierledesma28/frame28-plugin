@@ -283,11 +283,11 @@ GPU_EXCLUDES = "excluir-gpu.txt"
 # De dónde se instala el motor y con qué versiones (F28-91). PINNED_EXTRA es el extra de pyproject con las versiones
 # exactas con las que pasaron las pruebas; RELEASE_REF, la rama de la que sale el código: `release`, que cada release
 # adelanta a su tag (apunta siempre a la última release publicada, y `uv tool upgrade` la sigue). Vacío = main.
-GIT_REPO = "https://github.com/javierledesma28/frame28"
+GIT_REPO = "https://github.com/javierledesma28/frame28-plugin"
 RELEASE_REF = "release"
 PINNED_EXTRA = "probado"
 GIT_SPEC = f"git+{GIT_REPO}{'@' + RELEASE_REF if RELEASE_REF else ''}#subdirectory=plugin/cli"
-GPU_EXCLUDES_URL = f"https://raw.githubusercontent.com/javierledesma28/frame28/{RELEASE_REF or 'main'}/plugin/cli/{GPU_EXCLUDES}"
+GPU_EXCLUDES_URL = f"https://raw.githubusercontent.com/javierledesma28/frame28-plugin/{RELEASE_REF or 'main'}/plugin/cli/{GPU_EXCLUDES}"
 INSTALLER = {"win32": "irm https://frame28.t28.io/install.ps1 | iex"}
 INSTALLER_UNIX = "curl -fsSL https://frame28.t28.io/install.sh | bash"
 
@@ -407,7 +407,7 @@ def fetch_atomic(url: str, dest: Path, sha256: str | None = None, timeout: int =
     raise SystemExit(f"No se pudo descargar {url}: {last}. Comprueba la conexión y repite la orden.")
 
 
-NOTICES_URL = "https://github.com/javierledesma28/frame28/blob/main/THIRD-PARTY-NOTICES.md"
+NOTICES_URL = "https://github.com/javierledesma28/frame28-plugin/blob/main/THIRD-PARTY-NOTICES.md"
 
 
 def download(url: str, dest: Path, label: str, sha256: str | None = None, license: str | None = None) -> Path:

@@ -291,7 +291,7 @@ def test_doctor_no_dice_todo_listo_sin_la_cuenta():
 
 def test_doctor_marketplace_clash(tmp_path):
     from frame28.doctor import marketplace_clash
-    repo = {"source": "github", "repo": "javierledesma28/frame28"}
+    repo = {"source": "github", "repo": "javierledesma28/frame28-plugin"}
     assert marketplace_clash(tmp_path) is None                                                             # sin ficheros
     (tmp_path / "plugins").mkdir()
     (tmp_path / "plugins" / "known_marketplaces.json").write_text(json.dumps({"think28": {"source": repo}}), encoding="utf-8")
