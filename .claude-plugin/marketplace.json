@@ -15,7 +15,7 @@
         "ref": "release"
       },
       "description": "Frame28: de un clip hablando a cámara a un video con overlays sincronizados con la voz.",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "category": "media",
       "tags": [
         "video",
